@@ -51,16 +51,14 @@
     "type": "hero",
     "name": "Placeholder Bard 3",
     "copies": 1,
-    "text": "Roll 6+: Each player DRAWS a card.",
+    "text": "Roll 6+: TRADE hands with another player.",
     "class": "bard",
     "rollRequirement": 6,
     "effect": {
-      "op": "forEach",
-      "players": "any",
-      "effect": {
-        "op": "draw",
-        "who": "self",
-        "amount": 1
+      "op": "tradeHands",
+      "a": "self",
+      "b": {
+        "choose": "other"
       }
     }
   },
@@ -164,12 +162,17 @@
     "type": "hero",
     "name": "Placeholder Guardian 1",
     "copies": 1,
-    "text": "Roll 5+: DRAW a card.",
+    "text": "Roll 5+: TAKE a Hero card from the discard pile.",
     "class": "guardian",
     "rollRequirement": 5,
     "effect": {
-      "op": "draw",
+      "op": "searchDiscard",
       "who": "self",
+      "filter": {
+        "types": [
+          "hero"
+        ]
+      },
       "amount": 1
     }
   },
@@ -203,17 +206,28 @@
     "type": "hero",
     "name": "Placeholder Guardian 3",
     "copies": 1,
-    "text": "Roll 7+: You may DRAW 2 cards.",
+    "text": "Roll 7+: DRAW a card, then PLAY a Hero card from your hand for free.",
     "class": "guardian",
     "rollRequirement": 7,
     "effect": {
-      "op": "optional",
-      "chooser": "self",
-      "effect": {
-        "op": "draw",
-        "who": "self",
-        "amount": 2
-      }
+      "op": "sequence",
+      "steps": [
+        {
+          "op": "draw",
+          "who": "self",
+          "amount": 1
+        },
+        {
+          "op": "playFromHand",
+          "who": "self",
+          "filter": {
+            "types": [
+              "hero"
+            ]
+          },
+          "free": true
+        }
+      ]
     }
   },
   {
@@ -282,22 +296,22 @@
     "type": "hero",
     "name": "Placeholder Ranger 3",
     "copies": 1,
-    "text": "Roll 8+: DRAW a card and PULL a card.",
+    "text": "Roll 8+: LOOK at another player's hand, then DRAW a card.",
     "class": "ranger",
     "rollRequirement": 8,
     "effect": {
       "op": "sequence",
       "steps": [
         {
-          "op": "draw",
-          "who": "self",
-          "amount": 1
+          "op": "lookAtHand",
+          "viewer": "self",
+          "target": {
+            "choose": "otherWithCards"
+          }
         },
         {
-          "op": "pull",
-          "from": {
-            "choose": "otherWithCards"
-          },
+          "op": "draw",
+          "who": "self",
           "amount": 1
         }
       ]

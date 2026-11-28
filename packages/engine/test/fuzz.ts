@@ -59,9 +59,9 @@ export function stateViolations(defs: CardIndex, state: GameState, cardCount: nu
   }
   for (const card of seen.keys()) if (!(card in state.cards)) problems.push(`${card} is in a zone but isn't a card of the game`);
 
-  const max = state.config.actionPointsPerTurn;
-  if (!Number.isInteger(state.actionPoints) || state.actionPoints < 0 || state.actionPoints > max) {
-    problems.push(`actionPoints is ${state.actionPoints}, outside 0–${max}`);
+  // No upper bound: a gainAP effect can lift a turn's AP past actionPointsPerTurn.
+  if (!Number.isInteger(state.actionPoints) || state.actionPoints < 0) {
+    problems.push(`actionPoints is ${state.actionPoints}, not a whole number of 0 or more`);
   }
 
   // A hero has one item slot, so it holds at most one; the zone count above catches an item on two heroes.

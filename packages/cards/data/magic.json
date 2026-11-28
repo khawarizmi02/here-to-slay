@@ -33,13 +33,16 @@
     "type": "magic",
     "name": "Placeholder Bolt",
     "copies": 2,
-    "text": "DESTROY a Hero card.",
+    "text": "SEARCH the deck for a Hero card and take it.",
     "effect": {
-      "op": "destroy",
-      "target": {
-        "owner": "other",
-        "chosenBy": "self"
-      }
+      "op": "searchDeck",
+      "who": "self",
+      "filter": {
+        "types": [
+          "hero"
+        ]
+      },
+      "amount": 1
     }
   },
   {
@@ -64,7 +67,7 @@
     "type": "magic",
     "name": "Placeholder Bargain",
     "copies": 2,
-    "text": "Choose one: DRAW 2 cards, or PULL a card.",
+    "text": "Choose one: DRAW 2 cards, or PLAY an Item card from your hand (it costs its AP).",
     "effect": {
       "op": "choice",
       "chooser": "self",
@@ -78,13 +81,17 @@
           }
         },
         {
-          "label": "Pull a card",
+          "label": "Play an Item card",
           "effect": {
-            "op": "pull",
-            "from": {
-              "choose": "otherWithCards"
+            "op": "playFromHand",
+            "who": "self",
+            "filter": {
+              "types": [
+                "item",
+                "cursedItem"
+              ]
             },
-            "amount": 1
+            "free": false
           }
         }
       ]

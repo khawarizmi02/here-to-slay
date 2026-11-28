@@ -13,8 +13,8 @@ import {
   type Requirement,
 } from "../src/index.js";
 
-/** The effect ops the engine runs in M2 and M3 (TECHNICAL_DESIGN.md §14, issue #36). */
-const M2_M3_OPS = [
+/** Every effect op but "custom", which runs a named handler (TECHNICAL_DESIGN.md §5.5). */
+const DSL_OPS = [
   "sequence",
   "choice",
   "optional",
@@ -25,6 +25,12 @@ const M2_M3_OPS = [
   "destroy",
   "sacrifice",
   "pull",
+  "searchDiscard",
+  "searchDeck",
+  "lookAtHand",
+  "tradeHands",
+  "playFromHand",
+  "gainAP",
 ] as const;
 
 function effectsOf(def: CardDef): Effect[] {
@@ -87,9 +93,9 @@ describe("the placeholder play set", () => {
     }
   });
 
-  it("uses every M2/M3 effect op, and no other op", () => {
+  it("uses every effect op but custom", () => {
     const used = new Set(defs.flatMap(effectsOf).flatMap(opsIn));
-    expect([...used].sort()).toEqual([...M2_M3_OPS].sort());
+    expect([...used].sort()).toEqual([...DSL_OPS].sort());
   });
 
   it("uses every passive hook point but those added for passive handlers", () => {

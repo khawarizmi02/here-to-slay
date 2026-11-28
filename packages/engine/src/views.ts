@@ -62,12 +62,16 @@ export function getPlayerView(defs: CardIndex, state: GameState, viewer: PlayerI
 
 /**
  * Filters events for one player: another player's draw doesn't show the
- * card, and a pull shows it only to the puller and the player pulled from (§9).
+ * card, nor does another player's take from the main deck; a pull shows it
+ * only to the puller and the player pulled from, and a look at a hand shows
+ * its cards only to the looker and the hand's owner (§9).
  */
 export function getPlayerEvents(events: readonly GameEvent[], viewer: PlayerId | "spectator"): GameEvent[] {
   return events.map((e) => {
     if (e.type === "CARD_DRAWN" && e.player !== viewer) return { type: "CARD_DRAWN", player: e.player };
     if (e.type === "CARD_PULLED" && e.player !== viewer && e.from !== viewer) return { type: "CARD_PULLED", player: e.player, from: e.from };
+    if (e.type === "CARD_SEARCHED" && e.from === "mainDeck" && e.player !== viewer) return { type: "CARD_SEARCHED", player: e.player, from: e.from };
+    if (e.type === "HAND_SEEN" && e.player !== viewer && e.target !== viewer) return { type: "HAND_SEEN", player: e.player, target: e.target };
     return clone(e);
   });
 }

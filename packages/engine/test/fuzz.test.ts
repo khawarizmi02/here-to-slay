@@ -58,14 +58,14 @@ describe("the invariant check", () => {
 
   it("catches AP out of range, a non-item equipped, and a winner with the game going on", () => {
     const s = fresh();
-    s.actionPoints = 4;
+    s.actionPoints = -1;
     const hero = s.mainDeck.find((c) => defs.get(s.cards[c]!)?.type === "hero")!;
     const notItem = s.mainDeck.find((c) => defs.get(s.cards[c]!)?.type === "magic")!;
     s.mainDeck = s.mainDeck.filter((c) => c !== hero && c !== notItem);
     s.players[0]!.party.push({ instanceId: hero, equippedItem: notItem, rolledThisTurn: false });
     s.winner = "p2";
     expect(stateViolations(defs, s, count(s))).toEqual([
-      "actionPoints is 4, outside 0–3",
+      "actionPoints is -1, not a whole number of 0 or more",
       `${hero} holds ${notItem}, which isn't an item`,
       "p2 won but the phase is action",
     ]);

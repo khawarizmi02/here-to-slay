@@ -416,6 +416,13 @@ export interface CardFilter {
 }
 ```
 
+What the pile, hand and AP ops do (issue #109):
+- `searchDiscard` / `searchDeck`: `who` takes `amount` cards that fit the filter from the discard pile or the main deck into their hand, or as many as fit, picking each as a `chooseCard` Decision. Only `who` sees the deck's cards, in their Decision and in the `CARD_SEARCHED` event; the deck is shuffled afterwards.
+- `lookAtHand`: `viewer` sees `target`'s hand in a `HAND_SEEN` event, which only they and `target` get with the cards.
+- `tradeHands`: `a` and `b` swap hands.
+- `playFromHand`: `who` picks a Hero, Item or Magic card that fits from their hand (an item's hero is a second Decision) and plays it as the turn action would, Challenge Window and all. With `free` it costs no AP; otherwise it costs that action's AP, so only the active player can pay, and only cards they can pay for are offered. Nothing happens if no card fits.
+- `gainAP`: the active player gains `amount` AP for this turn, even past `actionPointsPerTurn`. On anyone else's effect it does nothing.
+
 ### 5.3 Requirements (monsters)
 
 ```ts
@@ -1144,7 +1151,7 @@ Render cards with HTML/CSS (title, class icon, roll number, text) so placeholder
 ### 13.1 Invariants (checked after every action in fuzz tests)
 - Total card count across all zones never changes. No card is duplicated or lost.
 - Each card instance is in exactly one zone.
-- `actionPoints` is between 0 and the maximum.
+- `actionPoints` is a whole number of 0 or more. It has no upper bound: a `gainAP` effect can lift it past `actionPointsPerTurn` for the rest of the turn.
 - Each hero holds at most one item.
 - A player with `winner` set means the phase is `gameOver`.
 - `getLegalActions` never returns an action that `applyAction` rejects.

@@ -8,10 +8,12 @@ import { describeRoomEngineContract } from "./engine-contract.js";
 const engine: RoomEngine<GameState> = createRoomEngine(placeholderCardDefs);
 
 function hiddenCards(state: GameState, viewer: PlayerId | "spectator"): string[] {
-  // The drafter sees the leaders still on offer, in their Decision.
-  const drafting = state.pendingDecision?.kind === "chooseLeader" && state.pendingDecision.player === viewer;
+  // The drafter sees the leaders still on offer, in their Decision, and a player searching the deck sees the cards they may take.
+  const decision = state.pendingDecision?.player === viewer ? state.pendingDecision : null;
+  const drafting = decision?.kind === "chooseLeader";
+  const offered = decision?.kind === "chooseCard" ? decision.options.map((o) => o.id) : [];
   return [
-    ...state.mainDeck,
+    ...state.mainDeck.filter((c) => !offered.includes(c)),
     ...state.monsterDeck,
     ...(drafting ? [] : state.leaderPool),
     ...state.players.filter((p) => p.id !== viewer).flatMap((p) => p.hand),
@@ -20,7 +22,8 @@ function hiddenCards(state: GameState, viewer: PlayerId | "spectator"): string[]
 
 /**
  * Discards are face up, even when a reshuffle in the same action puts them
- * back in the deck. A pulled card is known to the player it was pulled from.
+ * back in the deck. A pulled card is known to the player it was pulled from,
+ * and a hand someone looked at to the looker.
  */
 function faceUpInEvents(events: readonly ProtocolEvent[], viewer: PlayerId | "spectator"): string[] {
   return (events as GameEvent[]).flatMap((e) => {
@@ -39,6 +42,12 @@ function faceUpInEvents(events: readonly ProtocolEvent[], viewer: PlayerId | "sp
         return [e.target.id];
       case "CARD_PULLED":
         return e.from === viewer && e.card ? [e.card.id] : [];
+      // A card taken from the discard pile was face up there.
+      case "CARD_SEARCHED":
+        return e.from === "discardPile" && e.card ? [e.card.id] : [];
+      // A look at a hand shows its cards to the looker and the hand's owner, and they stay known after it.
+      case "HAND_SEEN":
+        return e.cards ? e.cards.map((c) => c.id) : [];
       default:
         return [];
     }

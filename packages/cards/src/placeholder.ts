@@ -25,7 +25,7 @@ export const placeholderCardJson: readonly unknown[] = [
 /**
  * The placeholder play set, validated when this module loads so bad data
  * fails at startup (TECHNICAL_DESIGN.md §5.7). It covers every card type and
- * every M2/M3 effect op and hook point. Tests that depend on specific cards
+ * every effect op but "custom", and every hook point but those added for passive handlers. Tests that depend on specific cards
  * should build their own small set instead of using this one.
  */
 export const placeholderCardDefs: readonly CardDef[] = loadCardDefs(placeholderCardJson);

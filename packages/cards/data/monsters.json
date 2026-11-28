@@ -29,7 +29,7 @@
     "type": "monster",
     "name": "Placeholder Slime",
     "copies": 1,
-    "text": "Requires nothing. 7+ to slay. 3-: DISCARD 2 cards. Reward: at the start of your turn, DRAW a card.",
+    "text": "Requires nothing. 7+ to slay. 3-: DISCARD 2 cards. Reward: at the start of your turn, gain 1 AP.",
     "requirement": {
       "kind": "none"
     },
@@ -44,8 +44,7 @@
     "reward": {
       "hook": "onTurnStart",
       "effect": {
-        "op": "draw",
-        "who": "self",
+        "op": "gainAP",
         "amount": 1
       }
     }

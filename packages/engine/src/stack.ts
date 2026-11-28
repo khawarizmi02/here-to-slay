@@ -1,15 +1,15 @@
 import { challengeDuelStep, challengeRolled } from "./challenges.js";
-import type { Effect, HeroFilter, PassiveAbility, PlayerFilter, PlayerRef } from "@here-to-slay/cards";
+import type { CardFilter, Effect, HeroFilter, PassiveAbility, PlayerFilter, PlayerRef } from "@here-to-slay/cards";
 import { decisionOptions, openDecision, type DecisionResolver } from "./decisions.js";
 import { passiveHandler } from "./handlers.js";
-import { heroDef, rollableHeroes, startHeroRoll } from "./heroes.js";
+import { heroDef, playableHeroes, rollableHeroes, startHeroRoll } from "./heroes.js";
 import { closeModifierWindow, pushModifierWindow } from "./modifiers.js";
 import { monsterAttackOutcome, monsterDef, pushPenalty, slayMonster } from "./monsters.js";
 import { discardHero, heroesMatching, stealHero, type OwnedHero } from "./party.js";
-import { cardPlayStep } from "./plays.js";
-import { passiveSourcesAt, rollBonus, type HookContext } from "./passives.js";
+import { cardPlayStep, playableItems, playableMagic, pushCardPlay } from "./plays.js";
+import { actionCost, passiveSourcesAt, rollBonus, type HookContext } from "./passives.js";
 import { fromPlayer, playerState } from "./players.js";
-import { nextInt, rollD6 } from "./rng.js";
+import { nextInt, rollD6, shuffle } from "./rng.js";
 import { heroClass } from "./selectors.js";
 import { discardFromHand, drawCards, turnStep } from "./turns.js";
 import { checkWin } from "./wins.js";
@@ -19,6 +19,7 @@ import {
   DECLINE,
   type CardIndex,
   type CardInstanceId,
+  type ChallengeableAction,
   type EffectFrame,
   type FreeRollFrame,
   type GameEvent,
@@ -333,6 +334,44 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       // Any other handler the engine doesn't know does nothing (§5.5).
       state.stack.pop();
       return;
+    case "searchDiscard":
+      return searchStep(defs, state, frame, effect, "discardPile", events);
+    case "searchDeck":
+      return searchStep(defs, state, frame, effect, "mainDeck", events);
+    case "playFromHand":
+      return playFromHandStep(defs, state, frame, effect, events);
+    case "lookAtHand": {
+      const viewer = playerRef(defs, state, frame, "viewer", effect.viewer, "Choose a player to look at a hand", events);
+      if (viewer === undefined) return;
+      const target = playerRef(defs, state, frame, "target", effect.target, "Choose a player whose hand to look at", events);
+      if (target === undefined) return;
+      state.stack.pop();
+      if (viewer === null || target === null || viewer === target) return;
+      const seen = playerState(state, target).hand.map((id) => ({ id, def: state.cards[id]! }));
+      events.push({ type: "HAND_SEEN", player: viewer, target, cards: seen });
+      return;
+    }
+    case "tradeHands": {
+      const a = playerRef(defs, state, frame, "a", effect.a, "Choose a player to trade hands", events);
+      if (a === undefined) return;
+      const b = playerRef(defs, state, frame, "b", effect.b, "Choose a player to trade hands with", events);
+      if (b === undefined) return;
+      state.stack.pop();
+      if (a === null || b === null || a === b) return;
+      const pa = playerState(state, a);
+      const pb = playerState(state, b);
+      [pa.hand, pb.hand] = [pb.hand, pa.hand];
+      events.push({ type: "HANDS_TRADED", a, b });
+      return;
+    }
+    case "gainAP":
+      state.stack.pop();
+      // Only the active player has action points; on anyone else's effect it does nothing.
+      if (frame.self === state.activePlayer) {
+        state.actionPoints += effect.amount;
+        events.push({ type: "ACTION_POINTS_GAINED", player: frame.self, amount: effect.amount });
+      }
+      return;
     default:
       // The other ops arrive with the cards that need them.
       state.stack.pop();
@@ -482,6 +521,108 @@ function discardStep(defs: CardIndex, state: GameState, frame: EffectFrame, effe
   }
   discardFromHand(state, who, card, events);
   frame.pc++;
+}
+
+/**
+ * `who` plays a Hero, Item or Magic card that fits the filter from their hand,
+ * picked as a Decision, and an item's hero as a second one. It is played as
+ * the turn action would play it, Challenge Window and all, but with no AP
+ * spent when `free`. Otherwise it costs that action's AP, so only the active
+ * player can pay, and only cards they can pay for are offered. Nothing
+ * happens if no card fits.
+ */
+function playFromHandStep(defs: CardIndex, state: GameState, frame: EffectFrame, effect: Extract<Effect, { op: "playFromHand" }>, events: GameEvent[]): void {
+  // Only players with a card they can play, as with steal.
+  const who = playerRef(defs, state, frame, "who", effect.who, "Choose a player to play a card", events, (id) => playsFrom(defs, state, id, effect).size > 0);
+  if (who === undefined) return;
+  const plays = who === null ? new Map<CardInstanceId, CardPlayOption>() : playsFrom(defs, state, who, effect);
+  if (!("card" in frame.bindings)) {
+    if (plays.size === 0) {
+      state.stack.pop();
+      return;
+    }
+    const prompt = `${sourceName(defs, state, frame)}: choose a card to play`;
+    ask(defs, state, frame, "card", { player: who!, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: [...plays.keys()] }), discard: false }, events);
+    return;
+  }
+  const card = frame.bindings.card!;
+  const play = plays.get(card)!;
+  if (play.action === "PLAY_ITEM" && !("hero" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: choose a hero to equip`;
+    ask(defs, state, frame, "hero", { player: who!, kind: "chooseHero", prompt, options: decisionOptions(state, { cards: play.targets }), discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  if (!effect.free) state.actionPoints -= actionCost(defs, state, who!, play.action);
+  pushCardPlay(state, who!, card, play.action, play.action === "PLAY_ITEM" ? frame.bindings.hero! : null);
+}
+
+interface CardPlayOption {
+  action: ChallengeableAction;
+  /** For an item, the heroes it can go on. */
+  targets: CardInstanceId[];
+}
+
+/** The cards in `who`'s hand a playFromHand lets them play: those that fit, and, unless it is free, that they can pay for. */
+function playsFrom(defs: CardIndex, state: GameState, who: PlayerId, effect: Extract<Effect, { op: "playFromHand" }>): Map<CardInstanceId, CardPlayOption> {
+  const payable = (action: ChallengeableAction) => effect.free || (who === state.activePlayer && actionCost(defs, state, who, action) <= state.actionPoints);
+  const fits = (card: CardInstanceId) => fitsFilter(defs, state, card, effect.filter);
+  const plays = new Map<CardInstanceId, CardPlayOption>();
+  if (payable("PLAY_HERO")) for (const card of playableHeroes(defs, state, who).filter(fits)) plays.set(card, { action: "PLAY_HERO", targets: [] });
+  if (payable("PLAY_ITEM")) {
+    for (const { card, targetHero } of playableItems(defs, state, who).filter((p) => fits(p.card))) {
+      const play = plays.get(card) ?? { action: "PLAY_ITEM", targets: [] };
+      play.targets.push(targetHero);
+      plays.set(card, play);
+    }
+  }
+  if (payable("PLAY_MAGIC")) for (const card of playableMagic(defs, state, who).filter(fits)) plays.set(card, { action: "PLAY_MAGIC", targets: [] });
+  return plays;
+}
+
+/**
+ * `who` takes `amount` cards that fit the filter from `pile` into their hand,
+ * or as many as fit if fewer do: one Decision per card, "Choose a card to take (1 of 2)".
+ * The main deck is shuffled afterwards.
+ */
+function searchStep(
+  defs: CardIndex,
+  state: GameState,
+  frame: EffectFrame,
+  effect: Extract<Effect, { op: "searchDiscard" | "searchDeck" }>,
+  pile: "discardPile" | "mainDeck",
+  events: GameEvent[],
+): void {
+  const who = playerRef(defs, state, frame, "who", effect.who, `Choose a player to take ${cards(effect.amount)}`, events);
+  if (who === undefined) return;
+  const fits = state[pile].filter((c) => fitsFilter(defs, state, c, effect.filter));
+  const left = Math.min(effect.amount - frame.pc, fits.length);
+  if (who === null || left <= 0) {
+    state.stack.pop();
+    // Whoever searched the deck has seen its order.
+    if (who !== null && pile === "mainDeck") [state.mainDeck, state.rng] = shuffle(state.mainDeck, state.rng);
+    return;
+  }
+  const key = `card${frame.pc}`;
+  if (!(key in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: choose a card to take (${frame.pc + 1} of ${frame.pc + left})`;
+    ask(defs, state, frame, key, { player: who, kind: "chooseCard", prompt, options: decisionOptions(state, { cards: fits }), discard: false }, events);
+    return;
+  }
+  const card = frame.bindings[key]!;
+  state[pile] = state[pile].filter((c) => c !== card);
+  playerState(state, who).hand.push(card);
+  events.push({ type: "CARD_SEARCHED", player: who, from: pile, card: { id: card, def: state.cards[card]! } });
+  frame.pc++;
+}
+
+/** Whether `card` fits a CardFilter (§5.2): one of its types, and of its class, if it names them. */
+function fitsFilter(defs: CardIndex, state: GameState, card: CardInstanceId, filter: CardFilter): boolean {
+  const def = defs.get(state.cards[card]!);
+  if (def === undefined) return false;
+  if (filter.types !== undefined && !filter.types.includes(def.type)) return false;
+  if (filter.class !== undefined && !("class" in def && def.class === filter.class)) return false;
+  return true;
 }
 
 /**

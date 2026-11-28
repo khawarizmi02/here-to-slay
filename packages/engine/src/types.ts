@@ -64,7 +64,8 @@ export interface PendingDecision {
   /** From an RNG-free counter. */
   id: string;
   player: PlayerId;
-  kind: "chooseLeader" | "chooseCardFromHand" | "choosePlayer" | "chooseHero" | "chooseOption" | "confirmOptional";
+  /** "chooseCard" picks from a pile: the discard pile, or the main deck, whose cards only the chooser sees. */
+  kind: "chooseLeader" | "chooseCardFromHand" | "chooseCard" | "choosePlayer" | "chooseHero" | "chooseOption" | "confirmOptional";
   /** What the game does with the answer; `kind` only says what is being chosen. "stack" hands it to the frame on top of the stack. */
   resume: "leaderDraft" | "handLimitDiscard" | "stack";
   prompt: string;
@@ -413,7 +414,15 @@ export type GameEvent =
   | { type: "MONSTER_REVEALED"; monster: CardView }
   | { type: "GAME_WON"; player: PlayerId; reason: "monsters" | "classes" }
   /** The discard pile was shuffled into a new main deck of `cards` cards. */
-  | { type: "DECK_RESHUFFLED"; cards: number };
+  | { type: "DECK_RESHUFFLED"; cards: number }
+  /** `player` took `card` from the discard pile or the main deck into their hand. From the deck, `card` is present only in their copy. */
+  | { type: "CARD_SEARCHED"; player: PlayerId; from: "discardPile" | "mainDeck"; card?: CardView }
+  /** `player` looked at `target`'s hand. `cards` is present only in their two copies of the event. */
+  | { type: "HAND_SEEN"; player: PlayerId; target: PlayerId; cards?: CardView[] }
+  /** `a` and `b` swapped hands. */
+  | { type: "HANDS_TRADED"; a: PlayerId; b: PlayerId }
+  /** The active player gained `amount` action points this turn. */
+  | { type: "ACTION_POINTS_GAINED"; player: PlayerId; amount: number };
 
 export interface ApplyResult {
   ok: boolean;

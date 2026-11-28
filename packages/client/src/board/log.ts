@@ -76,5 +76,17 @@ export function logLine(event: GameEvent, view: PlayerView, cards: CardLookup): 
       return `${who(event.player)} won with ${event.reason === "monsters" ? "slain monsters" : "a full set of classes"}`;
     case "DECK_RESHUFFLED":
       return `The discard pile was shuffled into a new deck of ${event.cards}`;
+    case "CARD_SEARCHED": {
+      // The engine leaves a card taken from the deck out of every copy but the taker's.
+      const what = event.card ? cards.name(event.card) : "a card";
+      return `${who(event.player)} took ${what} from the ${event.from === "mainDeck" ? "deck" : "discard pile"}`;
+    }
+    case "HAND_SEEN":
+      if (!event.cards) return `${who(event.player)} looked at ${whose(event.target)} hand`;
+      return `${who(event.player)} looked at ${whose(event.target)} hand: ${event.cards.length === 0 ? "nothing" : event.cards.map((c) => cards.name(c)).join(", ")}`;
+    case "HANDS_TRADED":
+      return `${who(event.a)} traded hands with ${event.b === view.me ? "you" : nameIn(view, event.b)}`;
+    case "ACTION_POINTS_GAINED":
+      return `${who(event.player)} gained ${event.amount} AP`;
   }
 }

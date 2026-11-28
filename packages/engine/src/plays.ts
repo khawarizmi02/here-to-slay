@@ -48,10 +48,15 @@ export function playCard(
   targetHero: CardInstanceId | null,
   events: GameEvent[],
 ): void {
+  pushCardPlay(state, player, card, action, targetHero);
+  runStack(defs, state, events);
+}
+
+/** Takes `card` from `player`'s hand into limbo, as a card play whose Challenge Window opens once it is stepped. */
+export function pushCardPlay(state: GameState, player: PlayerId, card: CardInstanceId, action: ChallengeableAction, targetHero: CardInstanceId | null): void {
   const p = playerState(state, player);
   p.hand = p.hand.filter((c) => c !== card);
   state.stack.push({ kind: "cardPlay", player, card, action, targetHero, opened: false, challenges: 0, challenged: false });
-  runStack(defs, state, events);
 }
 
 /** Steps a card play: opens its Challenge Window, then, once no window or duel is left above it, resolves it. */
