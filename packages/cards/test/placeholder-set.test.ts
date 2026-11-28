@@ -36,7 +36,10 @@ const DSL_OPS = [
 function effectsOf(def: CardDef): Effect[] {
   const effects: Effect[] = [];
   if (def.type === "hero" || def.type === "magic") effects.push(def.effect);
-  if (def.type === "monster") effects.push(def.penalty);
+  if (def.type === "monster") {
+    effects.push(def.penalty);
+    if (def.slayEffect) effects.push(def.slayEffect);
+  }
   for (const passive of passivesOf(def)) if (passive.effect) effects.push(passive.effect);
   return effects;
 }

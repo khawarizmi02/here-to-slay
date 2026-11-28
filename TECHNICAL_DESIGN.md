@@ -160,7 +160,7 @@ Additional rules:
 - Each hero can attempt its roll **once per turn**, whether or not it succeeded. Track this with `hero.rolledThisTurn`.
 - A hero that is stolen or moved keeps its per-turn roll flag for that turn. ⚙️ `rollFlagFollowsHero` (default `true`)
 - **AP is spent when an action is declared.** If the action is Challenged successfully, the AP is not refunded.
-- When a monster is slain, it moves to the player's slain pile, and a new monster is revealed from the monster deck straight away.
+- When a monster is slain, it moves to the player's slain pile, and a new monster is revealed from the monster deck straight away. If the monster has a one-time slay effect, it runs once for the slayer, before the slayer's `onMonsterSlain` passives (the monster's own reward included).
 - If the monster deck is empty, the slot stays empty. A class win is still possible.
 
 ### 3.6 Modifier cards
@@ -183,7 +183,7 @@ Additional rules:
 - **Cursed items:** these are items with a negative effect and are usually equipped to an opponent's hero.
 - **Mask items:** the equipped hero counts as the mask's class for all purposes, including the class win condition and monster requirements.
 - **Party Leaders:** cannot be stolen, destroyed, or sacrificed. Their passive ability is always active.
-- **Monsters (slain):** grant a permanent passive ability to the owner.
+- **Monsters (slain):** grant a permanent passive ability to the owner. Some also give a one-time slay effect when slain.
 
 Common effect verbs, which map to DSL primitives in Section 5:
 
@@ -297,6 +297,7 @@ export interface MonsterDef extends BaseCardDef {
   slayAt: number;            // total ≥ slayAt  → slain
   defeatAt: number;          // total ≤ defeatAt → penalty
   penalty: Effect;
+  slayEffect?: Effect;       // runs once, for the slayer, when slain, before the reward
   reward: PassiveAbility;    // permanent once slain
 }
 
