@@ -12,3 +12,6 @@ packages/cards/local/*
 
 # Print-and-play PDFs of the real cards (never commit)
 HTSpnp/
+
+# Logs of scripts/agent-loop.sh: may quote real cards.
+.agent-loop/

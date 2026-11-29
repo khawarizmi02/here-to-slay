@@ -24,6 +24,10 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {};
  * with no value, which adds nothing.
  */
 export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
+  modifierPlusMinusOne: "#134",
+  spendApToPull: "#135",
+  discardItemInsteadOfHero: "#136",
+  sealHeroEffect: "#137",
   discardOnHeroSuccess: "#138",
   bonusWhenOthersModifyYourRoll: "#139",
   mayDrawOnHeroSuccess: "#140",
