@@ -486,9 +486,10 @@ function pullStep(defs: CardIndex, state: GameState, frame: EffectFrame, effect:
 
 /**
  * `who` discards `amount` cards, or their whole hand if it has fewer: one
- * Decision per card, "Choose a card to discard (1 of 2)". A chooser can only
- * pick cards they can see, so when someone else chooses, each card is taken
- * at random from the hand instead.
+ * Decision per card, "Choose a card to discard (1 of 2)". With chosenBy "discarder",
+ * the player who discards picks them. A chooser can only pick cards they can
+ * see, so when someone else chooses, each card is taken at random from the
+ * hand instead.
  */
 function discardStep(defs: CardIndex, state: GameState, frame: EffectFrame, effect: Extract<Effect, { op: "discard" }>, events: GameEvent[]): void {
   const who = playerRef(defs, state, frame, "who", effect.who, `Choose a player to discard ${cards(effect.amount)}`, events);
@@ -499,7 +500,7 @@ function discardStep(defs: CardIndex, state: GameState, frame: EffectFrame, effe
     state.stack.pop();
     return;
   }
-  const chooser = playerRef(defs, state, frame, "chosenBy", effect.chosenBy, "Choose who picks the discards", events);
+  const chooser = effect.chosenBy === "discarder" ? who : playerRef(defs, state, frame, "chosenBy", effect.chosenBy, "Choose who picks the discards", events);
   if (chooser === undefined) return;
   if (chooser === null) {
     state.stack.pop();

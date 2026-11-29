@@ -382,7 +382,7 @@ export type Effect =
   | { op: "optional"; chooser: PlayerRef; effect: Effect }   // "you may..."
   | { op: "forEach"; players: PlayerFilter; effect: Effect }  // "each other player..."
   | { op: "draw"; who: PlayerRef; amount: number }
-  | { op: "discard"; who: PlayerRef; amount: number; chosenBy: PlayerRef }
+  | { op: "discard"; who: PlayerRef; amount: number; chosenBy: PlayerRef | "discarder" } // "discarder": `who` picks
   | { op: "steal"; from: PlayerRef; target: HeroFilter }      // hero to own party
   | { op: "destroy"; target: HeroFilter }                     // to discard
   | { op: "sacrifice"; who: PlayerRef; amount: number }
@@ -570,7 +570,7 @@ Use these until the real data is entered. Names and numbers are illustrative onl
 
 Note: inside a `forEach`, `"self"` refers to the player being iterated over. The interpreter must bind `self` per iteration.
 
-Note: a `discard` whose `chosenBy` is not the discarding player takes each card at random with the engine's RNG, because a Decision only lists cards its chooser can see (§6.4). The placeholder set always has players choose their own discards.
+Note: a `discard` whose `chosenBy` is not the discarding player takes each card at random with the engine's RNG, because a Decision only lists cards its chooser can see (§6.4). With `"chosenBy": "discarder"` the discarding player picks their own cards, so a chosen player (`"who": { "choose": ... }`) discards cards of their choice. The placeholder set always has players choose their own discards.
 
 ### 5.7 Card loading
 - `packages/cards/src/schema.ts` defines Zod schemas for every card type.
