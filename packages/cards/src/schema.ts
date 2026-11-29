@@ -294,6 +294,8 @@ export const MonsterDefSchema = z
     slayAt: dieTotal,
     defeatAt: dieTotal,
     penalty: EffectSchema,
+    /** Run once, for the slayer, when the monster is slain, before its reward starts to apply. */
+    slayEffect: EffectSchema.exactOptional(),
     reward: PassiveAbilitySchema,
   })
   .refine((monster) => monster.defeatAt < monster.slayAt, {

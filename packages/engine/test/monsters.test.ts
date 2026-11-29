@@ -28,6 +28,10 @@ const MONSTERS = [
   monster("draws", { kind: "none" }, { reward: { hook: "onMonsterSlain", effect: { op: "draw", who: "self", amount: 1 } } }),
   monster("sacrifice", { kind: "none" }, { penalty: { op: "sacrifice", who: "self", amount: 1 } }),
   monster("bonus", { kind: "none" }, { reward: { hook: "modifyRollTotal", condition: { rollKind: "monsterAttack" }, value: 1 } }),
+  monster("bounty", { kind: "none" }, {
+    slayEffect: { op: "gainAP", amount: 1 },
+    reward: { hook: "onMonsterSlain", effect: { op: "draw", who: "self", amount: 1 } },
+  }),
 ];
 
 const engine = () => engineWith({}, 0, MONSTERS);
@@ -189,6 +193,30 @@ describe("a slain monster", () => {
     const e = engine();
     const state = reveal(game(e), "monster_draws#0");
     const r = attack(e, dice(state, 4, 4), "monster_draws#0");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "MONSTER_SLAIN", "MONSTER_REVEALED", "CARD_DRAWN"]);
+  });
+
+  it("runs its slay effect for the slayer, before its reward", () => {
+    const e = engine();
+    const state = reveal(game(e), "monster_bounty#0");
+    const r = attack(e, dice(state, 4, 4), "monster_bounty#0");
+    expect(r.events.map((ev) => ev.type)).toEqual([
+      "DICE_ROLLED",
+      "ROLL_RESOLVED",
+      "MONSTER_SLAIN",
+      "MONSTER_REVEALED",
+      "ACTION_POINTS_GAINED",
+      "CARD_DRAWN",
+    ]);
+    expect(r.events[4]).toEqual({ type: "ACTION_POINTS_GAINED", player: "p1", amount: 1 });
+  });
+
+  it("runs its slay effect only once, not on later slays", () => {
+    const e = engine();
+    const state = reveal(game(e, { actionPointsPerTurn: 6 }), "monster_bounty#0", "monster_free#0");
+    const first = attack(e, dice(state, 4, 4), "monster_bounty#0");
+    const r = attack(e, dice(first.state, 4, 4), "monster_free#0");
+    // Only the bounty's lasting onMonsterSlain reward runs this time.
     expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "MONSTER_SLAIN", "MONSTER_REVEALED", "CARD_DRAWN"]);
   });
 

@@ -12,6 +12,19 @@ const wizard = {
   effect: { op: "draw", who: "self", amount: 2 },
 };
 
+const beast = {
+  id: "monster_01",
+  type: "monster",
+  name: "Placeholder Beast",
+  copies: 1,
+  text: "",
+  requirement: { kind: "none" },
+  slayAt: 8,
+  defeatAt: 4,
+  penalty: { op: "sacrifice", who: "self", amount: 1 },
+  reward: { hook: "modifyRollTotal", value: 1 },
+};
+
 describe("loadCardDefs", () => {
   it("loads valid card JSON into typed definitions", () => {
     const defs = loadCardDefs([wizard]);
@@ -139,5 +152,17 @@ describe("loadCardDefs", () => {
 
     expect(error.message).toContain('"monster_01"');
     expect(error.message).toContain("defeatAt");
+  });
+
+  it("loads a monster's one-time slay effect", () => {
+    const [def] = loadCardDefs([{ ...beast, slayEffect: { op: "draw", who: "self", amount: 2 } }]);
+    expect(def).toMatchObject({ type: "monster", slayEffect: { op: "draw", who: "self", amount: 2 } });
+  });
+
+  it("rejects a monster whose slay effect is not a valid effect", () => {
+    const error = loadError([{ ...beast, slayEffect: { op: "draw", who: "self", amount: 0 } }]);
+
+    expect(error.message).toContain('"monster_01"');
+    expect(error.message).toContain("slayEffect");
   });
 });

@@ -65,7 +65,8 @@ export function pushPenalty(defs: CardIndex, state: GameState, player: PlayerId,
  * `player` slays `monster` (§3.5): it goes to their slain pile, so its reward
  * passive is theirs from now on, and the top of the monster deck takes its
  * slot. With the monster deck empty the slot stays empty. Then the player's
- * onMonsterSlain passives run, the new monster's included.
+ * onMonsterSlain passives run, the new monster's included. A one-time slay
+ * effect, if the monster has one, runs for the player before those passives.
  */
 export function slayMonster(defs: CardIndex, state: GameState, player: PlayerId, monster: CardInstanceId, events: GameEvent[]): void {
   const slot = state.activeMonsters.indexOf(monster);
@@ -77,4 +78,7 @@ export function slayMonster(defs: CardIndex, state: GameState, player: PlayerId,
   events.push({ type: "MONSTER_SLAIN", player, monster: { id: monster, def: state.cards[monster]! } });
   if (next !== undefined) events.push({ type: "MONSTER_REVEALED", monster: { id: next, def: state.cards[next]! } });
   pushTriggers(defs, state, player, "onMonsterSlain");
+  // Pushed above the onMonsterSlain frames so it resolves before them, the reward's own included.
+  const slayEffect = monsterDef(defs, state, monster)!.slayEffect;
+  if (slayEffect !== undefined) state.stack.push(effectFrame(slayEffect, player, player, monster));
 }
