@@ -1,7 +1,7 @@
 import { challengeDuelStep, challengeRolled } from "./challenges.js";
 import type { CardFilter, Effect, HeroFilter, PassiveAbility, PlayerFilter, PlayerRef } from "@here-to-slay/cards";
 import { decisionOptions, openDecision, type DecisionResolver } from "./decisions.js";
-import { passiveHandler, REVEAL_THEN } from "./handlers.js";
+import { DESTROY_A_HERO, passiveHandler, REVEAL_THEN } from "./handlers.js";
 import { heroDef, playableHeroes, rollableHeroes, startHeroRoll } from "./heroes.js";
 import { closeModifierWindow, pushModifierWindow } from "./modifiers.js";
 import { monsterAttackOutcome, monsterDef, pushPenalty, slayMonster } from "./monsters.js";
@@ -332,6 +332,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
       if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).
@@ -560,6 +561,41 @@ function drawRevealThenStep(defs: CardIndex, state: GameState, frame: EffectFram
   }
   events.push({ type: "CARD_REVEALED", player: frame.self, card: { id: card, def: state.cards[card]! } });
   become(state, frame, then);
+}
+
+/**
+ * The custom handler "discardUpToThenDestroyEach": `self` discards up to
+ * `params.max` cards, one at a time: a "you may" Decision, then a Decision
+ * for which card. They stop when they decline, reach the max or run out of
+ * cards. Then they DESTROY a Hero card for each card discarded.
+ */
+function discardUpToThenDestroyEachStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  const hand = playerState(state, frame.self).hand;
+  const max = params.max as number;
+  // frame.pc counts the cards discarded so far.
+  const more = `more${frame.pc}`;
+  const declined = more in frame.bindings && frame.bindings[more] !== ACCEPT;
+  if (!declined && frame.pc < max && hand.length > 0) {
+    if (!(more in frame.bindings)) {
+      const prompt = `${sourceName(defs, state, frame)}: you may discard a card to destroy a hero (${frame.pc} of up to ${max} discarded)`;
+      ask(defs, state, frame, more, { player: frame.self, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false, effect: DESTROY_A_HERO }, events);
+      return;
+    }
+    const key = `card${frame.pc}`;
+    if (!(key in frame.bindings)) {
+      const prompt = `${sourceName(defs, state, frame)}: choose a card to discard`;
+      ask(defs, state, frame, key, { player: frame.self, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: hand }), discard: true }, events);
+      return;
+    }
+    const card = frame.bindings[key];
+    if (card != null && hand.includes(card)) {
+      discardFromHand(state, frame.self, card, events);
+      frame.pc++;
+      return;
+    }
+  }
+  if (frame.pc === 0) state.stack.pop();
+  else become(state, frame, { op: "sequence", steps: Array.from({ length: frame.pc }, () => DESTROY_A_HERO) });
 }
 
 /**

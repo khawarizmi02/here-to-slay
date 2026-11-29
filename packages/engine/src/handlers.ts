@@ -85,6 +85,8 @@ const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unk
       ? []
       : [`field "${path}.params.then": must be one of ${Object.keys(REVEAL_THEN).map((t) => `"${t}"`).join(", ")}`]),
   ],
+  discardUpToThenDestroyEach: (params, path) =>
+    Number.isInteger(params.max) && (params.max as number) > 0 ? [] : [`field "${path}.params.max": must be a whole number above 0`],
 };
 
 function cardTypeProblems(params: Record<string, unknown>, path: string): string[] {
@@ -93,10 +95,12 @@ function cardTypeProblems(params: Record<string, unknown>, path: string): string
     : [`field "${path}.params.cardType": must be one of ${CARD_TYPES.map((t) => `"${t}"`).join(", ")}`];
 }
 
+/** DESTROY a Hero card: another player's, chosen by `self`. */
+export const DESTROY_A_HERO: Effect = { op: "destroy", target: { owner: "other", chosenBy: "self" } };
+
 /** What `drawRevealThen` does once a card is revealed, by its `params.then`. */
 export const REVEAL_THEN: Readonly<Record<string, Effect>> = {
-  // DESTROY a Hero card.
-  destroy: { op: "destroy", target: { owner: "other", chosenBy: "self" } },
+  destroy: DESTROY_A_HERO,
 };
 
 /** The problems with the params of each custom op in `effect`, nested ops included; `path` is where `effect` sits. */

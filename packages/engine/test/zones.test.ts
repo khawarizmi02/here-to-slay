@@ -562,3 +562,86 @@ describe("custom handler drawRevealThen", () => {
     expect(load({ op: "custom", handler: "drawRevealThen" })).toThrow(CardLoadError);
   });
 });
+
+describe("custom handler discardUpToThenDestroyEach", () => {
+  const discardDestroy = (params: Record<string, unknown> = { max: 2 }): Effect => ({ op: "custom", handler: "discardUpToThenDestroyEach", params });
+  const emptyHand = (state: GameState, player: string) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return state;
+  };
+
+  it("the controller discards cards one by one, then destroys a hero for each", () => {
+    const e = engineWith({ purge: discardDestroy() });
+    const state = inParty(give(start(e), "p1", "challenge#0", "challenge#1"), "p2", "hero_fighter#0", "hero_ranger#0");
+    let s = rollHero(e, state, "purge").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    s = answer(e, s, "accept").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCardFromHand", discard: true });
+    let r = answer(e, s, "challenge#0");
+    expect(r.events).toContainEqual({ type: "CARD_DISCARDED", player: "p1", card: { id: "challenge#0", def: "challenge" } });
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    s = answer(e, r.state, "accept").state;
+    s = answer(e, s, "challenge#1").state;
+    // Two discarded, the most params.max allows: no third offer, straight to the first destroy.
+    expect(hand(s, "p1")).not.toContain("challenge#1");
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero" });
+    // The second destroy has one hero left to take, so it needs no pick.
+    r = answer(e, s, "hero_fighter#0");
+    expect(r.events.filter((ev) => ev.type === "HERO_DESTROYED")).toHaveLength(2);
+    expect(party(r.state, "p2")).toEqual([]);
+    expect(r.state.discardPile).toEqual(expect.arrayContaining(["hero_fighter#0", "hero_ranger#0"]));
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("stopping early destroys only as many heroes as cards were discarded", () => {
+    const e = engineWith({ purge: discardDestroy({ max: 3 }) });
+    const state = inParty(give(start(e), "p1", "challenge#0", "challenge#1"), "p2", "hero_fighter#0", "hero_ranger#0");
+    let s = answer(e, rollHero(e, state, "purge").state, "accept").state;
+    s = answer(e, s, "challenge#0").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    s = answer(e, s, "decline").state;
+    const r = answer(e, s, "hero_fighter#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p2").map((h) => h.instanceId)).toEqual(["hero_ranger#0"]);
+    expect(hand(r.state, "p1")).toContain("challenge#1");
+  });
+
+  it("declining at once discards and destroys nothing", () => {
+    const e = engineWith({ purge: discardDestroy() });
+    const state = inParty(give(start(e), "p1", "challenge#0"), "p2", "hero_fighter#0");
+    const r = answer(e, rollHero(e, state, "purge").state, "decline");
+    expect(r.events.map((ev) => ev.type)).not.toContain("CARD_DISCARDED");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p2")).toHaveLength(1);
+  });
+
+  it("stops offering once the hand is empty", () => {
+    const e = engineWith({ purge: discardDestroy({ max: 3 }) });
+    const state = inParty(give(emptyHand(start(e), "p1"), "p1", "challenge#0"), "p2", "hero_fighter#0", "hero_ranger#0");
+    let s = answer(e, rollHero(e, state, "purge").state, "accept").state;
+    // The only card is discarded without a pick, and with the hand empty there is no further offer.
+    expect(hand(s, "p1")).toEqual([]);
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero" });
+    s = answer(e, s, "hero_ranger#0").state;
+    expect(s.pendingDecision).toBeNull();
+    expect(party(s, "p2").map((h) => h.instanceId)).toEqual(["hero_fighter#0"]);
+  });
+
+  it("asks nothing with an empty hand", () => {
+    const e = engineWith({ purge: discardDestroy() });
+    const state = inParty(emptyHand(start(e), "p1"), "p2", "hero_fighter#0");
+    const r = rollHero(e, state, "purge");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p2")).toHaveLength(1);
+  });
+
+  it("fails as the cards load when params.max can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ purge: effect }));
+    expect(load(discardDestroy())).not.toThrow();
+    expect(load(discardDestroy({ max: 0 }))).toThrow(/card "hero_purge": field "effect.params.max": must be a whole number above 0/);
+    expect(load(discardDestroy({ max: 1.5 }))).toThrow(/card "hero_purge": field "effect.params.max"/);
+    expect(load({ op: "custom", handler: "discardUpToThenDestroyEach" })).toThrow(CardLoadError);
+  });
+});
