@@ -1,4 +1,4 @@
-import { CARD_TYPES, CardLoadError, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
+import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
 import type { CardIndex, EffectFrame, GameEvent, GameState } from "./types.js";
 
 /*
@@ -87,7 +87,18 @@ const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unk
   ],
   discardUpToThenDestroyEach: (params, path) =>
     Number.isInteger(params.max) && (params.max as number) > 0 ? [] : [`field "${path}.params.max": must be a whole number above 0`],
+  eachOtherWithClass: (params, path) => [
+    ...((HERO_CLASSES as readonly unknown[]).includes(params.heroClass)
+      ? []
+      : [`field "${path}.params.heroClass": must be one of ${HERO_CLASSES.map((c) => `"${c}"`).join(", ")}`]),
+    ...((EACH_OTHER_WITH_CLASS_THEN as readonly unknown[]).includes(params.then)
+      ? []
+      : [`field "${path}.params.then": must be one of ${EACH_OTHER_WITH_CLASS_THEN.map((t) => `"${t}"`).join(", ")}`]),
+  ],
 };
+
+/** What `eachOtherWithClass` does to each player it affects, by its `params.then`. */
+const EACH_OTHER_WITH_CLASS_THEN = ["discard", "pull"] as const;
 
 function cardTypeProblems(params: Record<string, unknown>, path: string): string[] {
   return (CARD_TYPES as readonly unknown[]).includes(params.cardType)

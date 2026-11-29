@@ -333,6 +333,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
       if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "eachOtherWithClass") return eachOtherWithClassStep(defs, state, frame, effect.params ?? {}, events);
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).
@@ -596,6 +597,39 @@ function discardUpToThenDestroyEachStep(defs: CardIndex, state: GameState, frame
   }
   if (frame.pc === 0) state.stack.pop();
   else become(state, frame, { op: "sequence", steps: Array.from({ length: frame.pc }, () => DESTROY_A_HERO) });
+}
+
+/**
+ * The custom handler "eachOtherWithClass": each other player with a hero of
+ * class `params.heroClass` in their party (a Mask counts), in turn order
+ * after `self`, is affected by `params.then`: "discard", they discard a card
+ * they pick as a Decision; "pull", `self` pulls a card at random from their
+ * hand. A player with no cards is skipped.
+ */
+function eachOtherWithClassStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  frame.players ??= fromPlayer(state, frame.self)
+    .slice(1)
+    .filter((id) => playerState(state, id).party.some((h) => heroClass(defs, state, h.instanceId) === params.heroClass));
+  const next = frame.players[frame.pc];
+  if (next === undefined) {
+    state.stack.pop();
+    return;
+  }
+  const hand = playerState(state, next).hand;
+  if (hand.length > 0) {
+    if (params.then === "pull") pullOne(state, frame.self, next, events);
+    else {
+      const key = `discard${frame.pc}`;
+      if (!(key in frame.bindings)) {
+        const prompt = `${sourceName(defs, state, frame)}: choose a card to discard`;
+        ask(defs, state, frame, key, { player: next, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: hand }), discard: true }, events);
+        return;
+      }
+      const card = frame.bindings[key];
+      if (card != null && hand.includes(card)) discardFromHand(state, next, card, events);
+    }
+  }
+  frame.pc++;
 }
 
 /**

@@ -645,3 +645,65 @@ describe("custom handler discardUpToThenDestroyEach", () => {
     expect(load({ op: "custom", handler: "discardUpToThenDestroyEach" })).toThrow(CardLoadError);
   });
 });
+
+describe("custom handler eachOtherWithClass", () => {
+  const withClass = (params: Record<string, unknown>): Effect => ({ op: "custom", handler: "eachOtherWithClass", params });
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("discard: each other player with a hero of the class discards a card of their choice", () => {
+    const e = engineWith({ press: withClass({ heroClass: "fighter", then: "discard" }) });
+    let state = inParty(inParty(inParty(start(e, {}, 4), "p2", "hero_fighter#0"), "p3", "hero_bard#0"), "p4", "hero_fighter#1");
+    state = handOf(handOf(handOf(state, "p2", "challenge#0", "challenge#1"), "p3", "hero_ranger#0"), "p4", "item_plain#0", "item_plain#1");
+    // The controller's own fighter doesn't make them discard.
+    state = inParty(state, "p1", "hero_fighter#2");
+    const before = [...hand(state, "p1")];
+    let s = rollHero(e, state, "press").state;
+    expect(decision(s)).toMatchObject({ player: "p2", kind: "chooseCardFromHand", discard: true });
+    s = answer(e, s, "challenge#1").state;
+    // p3 has no fighter, so p4 is next.
+    expect(decision(s)).toMatchObject({ player: "p4", kind: "chooseCardFromHand", discard: true });
+    const r = answer(e, s, "item_plain#0");
+    expect(hand(r.state, "p2")).toEqual(["challenge#0"]);
+    expect(hand(r.state, "p3")).toEqual(["hero_ranger#0"]);
+    expect(hand(r.state, "p4")).toEqual(["item_plain#1"]);
+    expect(hand(r.state, "p1")).toEqual(before);
+    expect(r.events).toContainEqual({ type: "CARD_DISCARDED", player: "p4", card: { id: "item_plain#0", def: "item_plain" } });
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("pull: the controller pulls a card from each at random, a Mask counting, and skips an empty hand", () => {
+    const e = engineWith({ pick: withClass({ heroClass: "thief", then: "pull" }) });
+    let state = equip(inParty(start(e, {}, 4), "p2", "hero_bard#0"), "hero_bard#0", "item_mask_thief#0");
+    state = inParty(inParty(state, "p3", "hero_fighter#0"), "p4", "hero_thief#0");
+    state = handOf(handOf(handOf(state, "p2", "challenge#0"), "p3", "challenge#1"), "p4");
+    const r = rollHero(e, state, "pick");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.events.filter((ev) => ev.type === "CARD_PULLED")).toEqual([
+      { type: "CARD_PULLED", player: "p1", from: "p2", card: { id: "challenge#0", def: "challenge" } },
+    ]);
+    expect(hand(r.state, "p1")).toContain("challenge#0");
+    expect(hand(r.state, "p3")).toEqual(["challenge#1"]);
+  });
+
+  it("does nothing when no other player has a hero of the class", () => {
+    const e = engineWith({ press: withClass({ heroClass: "guardian", then: "discard" }) });
+    const r = rollHero(e, inParty(start(e), "p2", "hero_fighter#0"), "press");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("fails as the cards load when its params can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ press: effect }));
+    expect(load(withClass({ heroClass: "fighter", then: "pull" }))).not.toThrow();
+    expect(load(withClass({ heroClass: "knight", then: "pull" }))).toThrow(/card "hero_press": field "effect.params.heroClass": must be one of/);
+    expect(load(withClass({ heroClass: "fighter", then: "steal" }))).toThrow(/card "hero_press": field "effect.params.then": must be one of "discard", "pull"/);
+    expect(load({ op: "custom", handler: "eachOtherWithClass" })).toThrow(CardLoadError);
+  });
+});
