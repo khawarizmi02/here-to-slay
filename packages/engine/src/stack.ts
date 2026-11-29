@@ -330,6 +330,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
     case "custom":
       if (effect.handler === "rollHero") return rollHeroStep(defs, state, frame, events);
       if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
+      if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).
@@ -511,6 +512,49 @@ function pullAgainIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFra
   const card = pullOne(state, frame.self, from!, events);
   if (frame.pc === 0) frame.bindings.firstPulled = card;
   frame.pc++;
+}
+
+/**
+ * The custom handler "eachOtherDiscardsTakeOne": each other player with
+ * cards, in turn order after `self`, discards a card they pick as a Decision.
+ * Then `self` picks one of those discards as a Decision and takes it from the
+ * discard pile into their hand. Nothing if nobody else has cards.
+ */
+function eachOtherDiscardsTakeOneStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  frame.players ??= fromPlayer(state, frame.self).slice(1);
+  const next = frame.players[frame.pc];
+  if (next !== undefined) {
+    const hand = playerState(state, next).hand;
+    if (hand.length > 0) {
+      const key = `discard${frame.pc}`;
+      if (!(key in frame.bindings)) {
+        const prompt = `${sourceName(defs, state, frame)}: choose a card to discard`;
+        ask(defs, state, frame, key, { player: next, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: hand }), discard: true }, events);
+        return;
+      }
+      const card = frame.bindings[key];
+      if (card != null && hand.includes(card)) discardFromHand(state, next, card, events);
+    }
+    frame.pc++;
+    return;
+  }
+  // Only the discards still in the pile: a passive may have moved one.
+  const discards = frame.players.map((_, i) => frame.bindings[`discard${i}`]).filter((c): c is string => c != null && state.discardPile.includes(c));
+  if (!("take" in frame.bindings)) {
+    if (discards.length === 0) {
+      state.stack.pop();
+      return;
+    }
+    const prompt = `${sourceName(defs, state, frame)}: choose a discarded card to take`;
+    ask(defs, state, frame, "take", { player: frame.self, kind: "chooseCard", prompt, options: decisionOptions(state, { cards: discards }), discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  const card = frame.bindings.take;
+  if (card == null || !discards.includes(card)) return;
+  state.discardPile = state.discardPile.filter((c) => c !== card);
+  playerState(state, frame.self).hand.push(card);
+  events.push({ type: "CARD_SEARCHED", player: frame.self, from: "discardPile", card: { id: card, def: state.cards[card]! } });
 }
 
 /**

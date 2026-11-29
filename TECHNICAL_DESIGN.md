@@ -492,6 +492,7 @@ Custom handlers the engine knows (`{ op: "custom", handler }`; an unknown handle
 |---|---|
 | `rollHero` | `self` rolls for one of their heroes that hasn't rolled this turn, chosen as a Decision when there are several; nothing if none. The roll is nested in the effect, so it gets its own Modifier Window and settles before the effect goes on (§7.6). |
 | `pullAgainIfType` | `self` pulls a card at random from another player's hand, that player chosen as a Decision among those with cards. If the card is of the type `params.cardType` names (e.g. `hero`, `challenge`; any other value fails as the cards load), `self` pulls a second card from the same player. Nothing if nobody else has cards. |
+| `eachOtherDiscardsTakeOne` | Each other player with cards, in turn order after `self`, discards a card they choose as a Decision. Then `self` chooses one of those discarded cards as a Decision and adds it to their hand; the rest stay in the discard pile. Nothing if nobody else has cards. |
 
 ### 5.6 Placeholder card examples
 

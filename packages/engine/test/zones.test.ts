@@ -411,3 +411,57 @@ describe("custom handler pullAgainIfType", () => {
     expect(none.state.pendingDecision).toBeNull();
   });
 });
+
+describe("custom handler eachOtherDiscardsTakeOne", () => {
+  const gather: Effect = { op: "custom", handler: "eachOtherDiscardsTakeOne" };
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("has each other player discard a card of their choice, then the controller takes one of them", () => {
+    const e = engineWith({ gather });
+    const state = handOf(handOf(start(e), "p2", "hero_bard#0", "challenge#0"), "p3", "hero_fighter#0", "challenge#1");
+    let s = rollHero(e, state, "gather").state;
+    // In turn order after the controller, each discarder picks their own card.
+    expect(decision(s)).toMatchObject({ player: "p2", kind: "chooseCardFromHand", discard: true });
+    s = answer(e, s, "hero_bard#0").state;
+    expect(decision(s)).toMatchObject({ player: "p3", kind: "chooseCardFromHand", discard: true });
+    s = answer(e, s, "challenge#1").state;
+    expect(hand(s, "p2")).toEqual(["challenge#0"]);
+    expect(hand(s, "p3")).toEqual(["hero_fighter#0"]);
+    // The controller picks only among the cards just discarded.
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["challenge#1", "hero_bard#0"]);
+    const r = answer(e, s, "hero_bard#0");
+    s = r.state;
+    expect(hand(s, "p1")).toContain("hero_bard#0");
+    expect(s.discardPile).toContain("challenge#1");
+    expect(s.discardPile).not.toContain("hero_bard#0");
+    expect(r.events).toContainEqual(expect.objectContaining({ type: "CARD_SEARCHED", player: "p1", from: "discardPile" }));
+    expect(s.pendingDecision).toBeNull();
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("skips a player with no cards, and the controller takes a lone discard without a Decision", () => {
+    const e = engineWith({ gather });
+    const state = handOf(handOf(start(e), "p2"), "p3", "hero_fighter#0", "challenge#1");
+    let s = rollHero(e, state, "gather").state;
+    expect(decision(s)).toMatchObject({ player: "p3" });
+    s = answer(e, s, "challenge#1").state;
+    expect(s.pendingDecision).toBeNull();
+    expect(hand(s, "p1")).toContain("challenge#1");
+    expect(s.discardPile).not.toContain("challenge#1");
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ gather });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "gather");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});
