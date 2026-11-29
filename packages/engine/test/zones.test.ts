@@ -465,3 +465,100 @@ describe("custom handler eachOtherDiscardsTakeOne", () => {
     expect(r.state.pendingDecision).toBeNull();
   });
 });
+
+describe("custom handler drawRevealThen", () => {
+  const drawReveal = (params: Record<string, unknown> = { count: 2, cardType: "challenge", then: "destroy" }): Effect => ({
+    op: "custom",
+    handler: "drawRevealThen",
+    params,
+  });
+  /** The main deck starts with `cards`, taken from wherever they are. */
+  const deckTop = (state: GameState, ...cards: string[]) => {
+    for (const p of state.players) p.hand = p.hand.filter((c) => !cards.includes(c));
+    state.discardPile = state.discardPile.filter((c) => !cards.includes(c));
+    state.mainDeck = [...cards, ...state.mainDeck.filter((c) => !cards.includes(c))];
+    return state;
+  };
+  const drawn = (events: GameEvent[]) => events.filter((ev) => ev.type === "CARD_DRAWN");
+
+  it("draws, then the controller may reveal a drawn card of the named type to destroy a hero", () => {
+    const e = engineWith({ sift: drawReveal() });
+    const state = inParty(deckTop(start(e), "hero_bard#0", "challenge#0"), "p2", "hero_fighter#0", "hero_ranger#0");
+    const r0 = rollHero(e, state, "sift");
+    let s = r0.state;
+    expect(drawn(r0.events)).toHaveLength(2);
+    expect(hand(s, "p1")).toEqual(expect.arrayContaining(["hero_bard#0", "challenge#0"]));
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+
+    const r = answer(e, s, "accept");
+    s = r.state;
+    // The only drawn card of the type is revealed without a pick, then the controller picks a hero to destroy.
+    expect(r.events).toContainEqual({ type: "CARD_REVEALED", player: "p1", card: { id: "challenge#0", def: "challenge" } });
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero" });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_fighter#0", "hero_ranger#0"]);
+    s = answer(e, s, "hero_fighter#0").state;
+    expect(party(s, "p2").map((h) => h.instanceId)).toEqual(["hero_ranger#0"]);
+    expect(s.discardPile).toContain("hero_fighter#0");
+    // Revealing keeps the card in hand.
+    expect(hand(s, "p1")).toContain("challenge#0");
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("the revealed card is public in every player's events", () => {
+    const e = engineWith({ sift: drawReveal() });
+    const state = inParty(deckTop(start(e), "challenge#0", "hero_bard#0"), "p2", "hero_fighter#0");
+    const r = answer(e, rollHero(e, state, "sift").state, "accept");
+    const revealed = { type: "CARD_REVEALED", player: "p1", card: { id: "challenge#0", def: "challenge" } };
+    expect(e.getPlayerEvents(r.events, "p3")).toContainEqual(revealed);
+    expect(e.getPlayerEvents(r.events, "spectator")).toContainEqual(revealed);
+  });
+
+  it("with several drawn cards of the type, the controller picks which to reveal", () => {
+    const e = engineWith({ sift: drawReveal() });
+    const state = inParty(deckTop(start(e), "challenge#0", "challenge#1"), "p2", "hero_fighter#0", "hero_ranger#0");
+    let s = answer(e, rollHero(e, state, "sift").state, "accept").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCardFromHand", discard: false });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "challenge#1"]);
+    const r = answer(e, s, "challenge#1");
+    expect(r.events).toContainEqual({ type: "CARD_REVEALED", player: "p1", card: { id: "challenge#1", def: "challenge" } });
+    s = r.state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero" });
+  });
+
+  it("declining reveals nothing and destroys nothing", () => {
+    const e = engineWith({ sift: drawReveal() });
+    const state = inParty(deckTop(start(e), "challenge#0", "hero_bard#0"), "p2", "hero_fighter#0");
+    const r = answer(e, rollHero(e, state, "sift").state, "decline");
+    expect(r.events.map((ev) => ev.type)).not.toContain("CARD_REVEALED");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p2")).toHaveLength(1);
+  });
+
+  it("asks nothing when no drawn card is of the type, even if one already in hand is", () => {
+    const e = engineWith({ sift: drawReveal() });
+    const state = inParty(give(deckTop(start(e), "hero_bard#0", "hero_ranger#0"), "p1", "challenge#0"), "p2", "hero_fighter#0");
+    const r = rollHero(e, state, "sift");
+    expect(drawn(r.events)).toHaveLength(2);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p2")).toHaveLength(1);
+  });
+
+  it("draws the number of cards params.count names, and checks the type params.cardType names", () => {
+    const e = engineWith({ sift: drawReveal({ count: 3, cardType: "hero", then: "destroy" }) });
+    const state = inParty(deckTop(start(e), "challenge#0", "challenge#1", "hero_bard#0"), "p2", "hero_fighter#0");
+    const r = rollHero(e, state, "sift");
+    expect(drawn(r.events)).toHaveLength(3);
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+  });
+
+  it("fails as the cards load when its params can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ sift: effect }));
+    expect(load(drawReveal())).not.toThrow();
+    expect(load(drawReveal({ count: 0, cardType: "challenge", then: "destroy" }))).toThrow(/card "hero_sift": field "effect.params.count"/);
+    expect(load(drawReveal({ count: 2, cardType: "challenges", then: "destroy" }))).toThrow(/card "hero_sift": field "effect.params.cardType"/);
+    expect(load(drawReveal({ count: 2, cardType: "challenge", then: "steal" }))).toThrow(
+      /card "hero_sift": field "effect.params.then": must be one of "destroy"/,
+    );
+    expect(load({ op: "custom", handler: "drawRevealThen" })).toThrow(CardLoadError);
+  });
+});

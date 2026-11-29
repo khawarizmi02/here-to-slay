@@ -77,10 +77,26 @@ export function checkHandlers(defs: readonly CardDef[]): void {
  * unknown handler does nothing, so neither is checked.
  */
 const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unknown>, path: string) => string[]>> = {
-  pullAgainIfType: (params, path) =>
-    (CARD_TYPES as readonly unknown[]).includes(params.cardType)
+  pullAgainIfType: (params, path) => cardTypeProblems(params, path),
+  drawRevealThen: (params, path) => [
+    ...(Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`]),
+    ...cardTypeProblems(params, path),
+    ...(typeof params.then === "string" && Object.hasOwn(REVEAL_THEN, params.then)
       ? []
-      : [`field "${path}.params.cardType": must be one of ${CARD_TYPES.map((t) => `"${t}"`).join(", ")}`],
+      : [`field "${path}.params.then": must be one of ${Object.keys(REVEAL_THEN).map((t) => `"${t}"`).join(", ")}`]),
+  ],
+};
+
+function cardTypeProblems(params: Record<string, unknown>, path: string): string[] {
+  return (CARD_TYPES as readonly unknown[]).includes(params.cardType)
+    ? []
+    : [`field "${path}.params.cardType": must be one of ${CARD_TYPES.map((t) => `"${t}"`).join(", ")}`];
+}
+
+/** What `drawRevealThen` does once a card is revealed, by its `params.then`. */
+export const REVEAL_THEN: Readonly<Record<string, Effect>> = {
+  // DESTROY a Hero card.
+  destroy: { op: "destroy", target: { owner: "other", chosenBy: "self" } },
 };
 
 /** The problems with the params of each custom op in `effect`, nested ops included; `path` is where `effect` sits. */

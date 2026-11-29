@@ -84,6 +84,8 @@ export function logLine(event: GameEvent, view: PlayerView, cards: CardLookup): 
     case "HAND_SEEN":
       if (!event.cards) return `${who(event.player)} looked at ${whose(event.target)} hand`;
       return `${who(event.player)} looked at ${whose(event.target)} hand: ${event.cards.length === 0 ? "nothing" : event.cards.map((c) => cards.name(c)).join(", ")}`;
+    case "CARD_REVEALED":
+      return `${who(event.player)} revealed ${cards.name(event.card)}`;
     case "HANDS_TRADED":
       return `${who(event.a)} traded hands with ${event.b === view.me ? "you" : nameIn(view, event.b)}`;
     case "ACTION_POINTS_GAINED":

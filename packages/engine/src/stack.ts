@@ -1,7 +1,7 @@
 import { challengeDuelStep, challengeRolled } from "./challenges.js";
 import type { CardFilter, Effect, HeroFilter, PassiveAbility, PlayerFilter, PlayerRef } from "@here-to-slay/cards";
 import { decisionOptions, openDecision, type DecisionResolver } from "./decisions.js";
-import { passiveHandler } from "./handlers.js";
+import { passiveHandler, REVEAL_THEN } from "./handlers.js";
 import { heroDef, playableHeroes, rollableHeroes, startHeroRoll } from "./heroes.js";
 import { closeModifierWindow, pushModifierWindow } from "./modifiers.js";
 import { monsterAttackOutcome, monsterDef, pushPenalty, slayMonster } from "./monsters.js";
@@ -331,6 +331,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "rollHero") return rollHeroStep(defs, state, frame, events);
       if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
+      if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).
@@ -512,6 +513,53 @@ function pullAgainIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFra
   const card = pullOne(state, frame.self, from!, events);
   if (frame.pc === 0) frame.bindings.firstPulled = card;
   frame.pc++;
+}
+
+/**
+ * The custom handler "drawRevealThen": `self` draws `params.count` cards. If
+ * any of them still in their hand is of the type `params.cardType` names,
+ * they may reveal one, picked as a Decision when there are several, and then
+ * the effect `params.then` names runs (REVEAL_THEN).
+ */
+function drawRevealThenStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  const hand = playerState(state, frame.self).hand;
+  if (frame.pc === 0) {
+    // Draws land at the end of the hand; remembered by position, as bindings hold single cards.
+    const before = hand.length;
+    frame.pc = 1;
+    drawCards(defs, state, frame.self, params.count as number, events);
+    hand.slice(before).forEach((card, i) => (frame.bindings[`drawn${i}`] = card));
+    return;
+  }
+  const matching = Object.entries(frame.bindings)
+    .filter(([key, card]) => key.startsWith("drawn") && card != null && hand.includes(card) && defs.get(state.cards[card]!)?.type === params.cardType)
+    .map(([, card]) => card!);
+  const then = REVEAL_THEN[params.then as string]!;
+  if (!("reveal" in frame.bindings)) {
+    if (matching.length === 0) {
+      state.stack.pop();
+      return;
+    }
+    const prompt = `${sourceName(defs, state, frame)}: you may reveal a drawn ${params.cardType} card`;
+    ask(defs, state, frame, "reveal", { player: frame.self, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false, effect: then }, events);
+    return;
+  }
+  if (frame.bindings.reveal !== ACCEPT || matching.length === 0) {
+    state.stack.pop();
+    return;
+  }
+  if (!("revealed" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: choose a card to reveal`;
+    ask(defs, state, frame, "revealed", { player: frame.self, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: matching }), discard: false }, events);
+    return;
+  }
+  const card = frame.bindings.revealed;
+  if (card == null || !matching.includes(card)) {
+    state.stack.pop();
+    return;
+  }
+  events.push({ type: "CARD_REVEALED", player: frame.self, card: { id: card, def: state.cards[card]! } });
+  become(state, frame, then);
 }
 
 /**

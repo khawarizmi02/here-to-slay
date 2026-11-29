@@ -48,6 +48,9 @@ function faceUpInEvents(events: readonly ProtocolEvent[], viewer: PlayerId | "sp
       // A look at a hand shows its cards to the looker and the hand's owner, and they stay known after it.
       case "HAND_SEEN":
         return e.cards ? e.cards.map((c) => c.id) : [];
+      // A revealed card is shown to everyone.
+      case "CARD_REVEALED":
+        return [e.card.id];
       default:
         return [];
     }
