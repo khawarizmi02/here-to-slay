@@ -48,12 +48,14 @@ export const PLAYER_FILTERS = [
 export const PlayerFilterSchema = z.enum(PLAYER_FILTERS);
 export type PlayerFilter = z.infer<typeof PlayerFilterSchema>;
 
+const CHOOSE_ERROR = `{ "choose": ${PLAYER_FILTERS.map((f) => `"${f}"`).join(" | ")} }`;
+
 export const PlayerRefSchema = z.union([
   z.literal("self"),
   z.literal("activePlayer"),
   /** Asks the chooser to pick a player. */
   z.strictObject({ choose: PlayerFilterSchema }),
-], { error: `must be "self", "activePlayer" or { "choose": ${PLAYER_FILTERS.map((f) => `"${f}"`).join(" | ")} }` });
+], { error: `must be "self", "activePlayer" or ${CHOOSE_ERROR}` });
 export type PlayerRef = z.infer<typeof PlayerRefSchema>;
 
 export const HeroFilterSchema = z.strictObject({
@@ -76,7 +78,7 @@ export type Effect =
   | { op: "optional"; chooser: PlayerRef; effect: Effect }
   | { op: "forEach"; players: PlayerFilter; effect: Effect }
   | { op: "draw"; who: PlayerRef; amount: number }
-  | { op: "discard"; who: PlayerRef; amount: number; chosenBy: PlayerRef }
+  | { op: "discard"; who: PlayerRef; amount: number; chosenBy: PlayerRef | "discarder" }
   | { op: "steal"; from: PlayerRef; target: HeroFilter }
   | { op: "destroy"; target: HeroFilter }
   | { op: "sacrifice"; who: PlayerRef; amount: number }
@@ -105,7 +107,12 @@ export const EffectSchema: z.ZodType<Effect> = z.lazy(() =>
     z.strictObject({ op: z.literal("optional"), chooser: PlayerRefSchema, effect: EffectSchema }),
     z.strictObject({ op: z.literal("forEach"), players: PlayerFilterSchema, effect: EffectSchema }),
     z.strictObject({ op: z.literal("draw"), who: PlayerRefSchema, amount }),
-    z.strictObject({ op: z.literal("discard"), who: PlayerRefSchema, amount, chosenBy: PlayerRefSchema }),
+    z.strictObject({
+      op: z.literal("discard"),
+      who: PlayerRefSchema,
+      amount,
+      chosenBy: z.union([z.literal("discarder"), PlayerRefSchema], { error: `must be "discarder", "self", "activePlayer" or ${CHOOSE_ERROR}` }),
+    }),
     z.strictObject({ op: z.literal("steal"), from: PlayerRefSchema, target: HeroFilterSchema }),
     z.strictObject({ op: z.literal("destroy"), target: HeroFilterSchema }),
     z.strictObject({ op: z.literal("sacrifice"), who: PlayerRefSchema, amount }),

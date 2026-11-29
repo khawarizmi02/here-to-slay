@@ -219,6 +219,38 @@ describe("effect ops", () => {
     expect(s.pendingDecision).toBeNull();
   });
 
+  it("discard: with chosenBy discarder, a chosen player picks their own discards, each a discard Decision", () => {
+    const e = engineWith({ bully: { op: "discard", who: { choose: "other" }, amount: 2, chosenBy: "discarder" } });
+    let state = rollHero(e, start(e), "bully").state;
+    expect(decision(state)).toMatchObject({ player: "p1", kind: "choosePlayer" });
+    state = answer(e, state, "p2").state;
+    const theirs = [...hand(state, "p2")];
+    let d = decision(state);
+    expect(d).toMatchObject({ player: "p2", kind: "chooseCardFromHand", prompt: "Choose a card to discard (1 of 2)", discard: true });
+    expect(d.options.map((o) => o.id)).toEqual([...theirs].sort());
+
+    state = answer(e, state, theirs[3]!).state;
+    d = decision(state);
+    expect(d).toMatchObject({ player: "p2", prompt: "Choose a card to discard (2 of 2)" });
+    const r = answer(e, state, theirs[0]!);
+    expect(r.state.discardPile.slice(-2)).toEqual([theirs[3], theirs[0]]);
+    expect(hand(r.state, "p2")).toEqual(theirs.slice(1, 3).concat(theirs.slice(4)));
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("discard: chosen by someone other than the discarder, each card is taken at random, with no Decision", () => {
+    const e = engineWith({ bully: { op: "discard", who: { choose: "other" }, amount: 2, chosenBy: "self" } });
+    const asked = rollHero(e, start(e), "bully").state;
+    const theirs = [...hand(asked, "p2")];
+    const r = answer(e, asked, "p2");
+    expect(r.state.pendingDecision).toBeNull();
+    const gone = r.events.flatMap((ev) => (ev.type === "CARD_DISCARDED" && ev.player === "p2" ? [ev.card.id] : []));
+    expect(gone).toHaveLength(2);
+    expect(theirs).toEqual(expect.arrayContaining(gone));
+    expect(r.state.discardPile.slice(-2)).toEqual(gone);
+    expect(hand(r.state, "p2")).toEqual(theirs.filter((c) => !gone.includes(c)));
+  });
+
   it("sequence: runs each step in order, pausing on a Decision and resuming after the answer", () => {
     const e = engineWith({ cycle: { op: "sequence", steps: [draw(1), discardOwn(1), draw(2)] } });
     const before = start(e);
