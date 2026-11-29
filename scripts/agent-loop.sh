@@ -34,6 +34,13 @@ BASE=${BASE:-origin/main}
 
 log() { printf '\n\033[1m[agent-loop] %s\033[0m\n' "$*"; }
 
+# Headless claude must be signed in, or every issue would fail and be labelled needs-info.
+mkdir -p "$LOG_DIR"
+if ! claude -p --max-turns 1 "Reply with just: ok" < /dev/null > "$LOG_DIR/preflight.log" 2>&1; then
+  echo "Headless claude can't run (see $LOG_DIR/preflight.log). Sign in with 'claude setup-token', export CLAUDE_CODE_OAUTH_TOKEN in this shell, and retry." >&2
+  exit 1
+fi
+
 # Start from the latest main, with no tracked changes to lose.
 if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
   echo "The working tree has uncommitted changes: commit or stash them first." >&2; exit 1
@@ -91,6 +98,13 @@ for ((n = first; n <= last; n++)); do
   status=$?
   set -e
   final=$(tail -n 40 "$LOG_DIR/$n.log")
+
+  # Sign-in or quota trouble isn't the issue's fault: roll back and stop, leaving its labels alone.
+  if [[ $status -ne 0 ]] && grep -qiE 'Failed to authenticate|rate limit|usage limit|credit balance' <<<"$final"; then
+    git reset -q --hard "$before"
+    log "#$n: claude stopped for a reason that isn't the issue's (see $LOG_DIR/$n.log). Stopping the batch; re-run to resume."
+    exit 1
+  fi
 
   if grep -q '^NEEDS-INFO:' <<<"$final"; then
     fail_issue "$n" "$before" "$(grep '^NEEDS-INFO:' <<<"$final" | tail -n1 | sed 's/^NEEDS-INFO: *//')"; continue
