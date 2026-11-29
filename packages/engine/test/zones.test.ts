@@ -1,7 +1,7 @@
-import type { Effect, HeroFilter, PlayerRef } from "@here-to-slay/cards";
-import type { GameEvent, GameState } from "../src/index.js";
+import { CardLoadError, type Effect, type HeroFilter, type PlayerRef } from "@here-to-slay/cards";
+import { createRoomEngine, type GameEvent, type GameState } from "../src/index.js";
 import { describe, expect, it } from "vitest";
-import { answer, decision, engineWith, equip, give, hand, inParty, leader, party, rollHero, start } from "./scenario.js";
+import { answer, decision, defsWith, engineWith, equip, give, hand, inParty, leader, party, rollHero, start } from "./scenario.js";
 
 const steal = (target: Partial<HeroFilter> = {}, from: PlayerRef = { choose: "otherWithHeroes" }): Effect => ({
   op: "steal",
@@ -384,6 +384,17 @@ describe("custom handler pullAgainIfType", () => {
     const r = answer(e, rollHero(e, state, "knuckle").state, "p2");
     expect(pulled(r.events)).toHaveLength(2);
     expect(hand(r.state, "p2")).toEqual([]);
+  });
+
+  it("fails as the cards load when params.cardType isn't a card type, wherever the op sits", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ claw: effect }));
+    expect(load(pullAgain("heroes"))).toThrow(CardLoadError);
+    expect(load(pullAgain("heroes"))).toThrow(/card "hero_claw": field "effect.params.cardType": must be one of "leader", .*"hero"/);
+    expect(load({ op: "custom", handler: "pullAgainIfType" })).toThrow(/card "hero_claw": field "effect.params.cardType"/);
+    expect(load({ op: "sequence", steps: [{ op: "draw", who: "self", amount: 1 }, pullAgain("Hero")] })).toThrow(
+      /card "hero_claw": field "effect.steps.1.params.cardType"/,
+    );
+    expect(load(pullAgain("challenge"))).not.toThrow();
   });
 
   it("stops when the hand is empty after the first pull, and does nothing when nobody has cards", () => {

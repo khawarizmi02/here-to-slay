@@ -486,12 +486,12 @@ The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card load
 - New card types: add to `CardType`, add a Zod schema, and add an action if the card is played differently.
 - New mechanics: add hook points or effect ops. Avoid special-case `if (card.id === ...)` code.
 
-Custom handlers the engine knows (`{ op: "custom", handler }`; an unknown handler does nothing). Passive handlers (§5.4) are listed apart, in `handlers.ts`:
+Custom handlers the engine knows (`{ op: "custom", handler }`; an unknown handler does nothing). Card loading fails loudly (a `CardLoadError` naming the card and field) when a known handler's `params` are ones it can't run with, wherever the op sits in a card's effects. Passive handlers (§5.4) are listed apart, in `handlers.ts`:
 
 | Handler | Effect |
 |---|---|
 | `rollHero` | `self` rolls for one of their heroes that hasn't rolled this turn, chosen as a Decision when there are several; nothing if none. The roll is nested in the effect, so it gets its own Modifier Window and settles before the effect goes on (§7.6). |
-| `pullAgainIfType` | `self` pulls a card at random from another player's hand, that player chosen as a Decision among those with cards. If the card is of the type `params.cardType` names (e.g. `hero`, `challenge`), `self` pulls a second card from the same player. Nothing if nobody else has cards. |
+| `pullAgainIfType` | `self` pulls a card at random from another player's hand, that player chosen as a Decision among those with cards. If the card is of the type `params.cardType` names (e.g. `hero`, `challenge`; any other value fails as the cards load), `self` pulls a second card from the same player. Nothing if nobody else has cards. |
 
 ### 5.6 Placeholder card examples
 
