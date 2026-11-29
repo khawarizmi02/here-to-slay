@@ -1,4 +1,4 @@
-import { CardLoadError, type CardDef, type PassiveAbility } from "@here-to-slay/cards";
+import { CARD_TYPES, CardLoadError, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
 import type { CardIndex, EffectFrame, GameEvent, GameState } from "./types.js";
 
 /*
@@ -49,17 +49,64 @@ export function passiveHandler(name: string): PassiveHandler {
 
 /**
  * Fails loudly, as the cards load, when a passive names a handler the
- * engine doesn't know: a CardLoadError naming each card and field.
+ * engine doesn't know, or an effect's custom handler gets params it can't
+ * run with: a CardLoadError naming each card and field.
  */
-export function checkPassiveHandlers(defs: readonly CardDef[]): void {
+export function checkHandlers(defs: readonly CardDef[]): void {
   const problems: string[] = [];
   for (const def of defs) {
     const [field, passive] = passiveOf(def);
     const name = passive?.handler;
-    if (name === undefined || Object.hasOwn(PASSIVE_HANDLERS, name) || Object.hasOwn(PENDING_PASSIVE_HANDLERS, name)) continue;
-    problems.push(`card "${def.id}": field "${field}.handler": unknown passive handler "${name}"`);
+    if (name !== undefined && !Object.hasOwn(PASSIVE_HANDLERS, name) && !Object.hasOwn(PENDING_PASSIVE_HANDLERS, name)) {
+      problems.push(`card "${def.id}": field "${field}.handler": unknown passive handler "${name}"`);
+    }
+    for (const [path, effect] of effectsOf(def)) {
+      for (const problem of customParamProblems(effect, path)) problems.push(`card "${def.id}": ${problem}`);
+    }
   }
   if (problems.length > 0) throw new CardLoadError(problems);
+}
+
+/**
+ * What each custom effect handler needs in its params (§5.5): a problem for
+ * each param it can't run with. Handlers not listed take none, and an
+ * unknown handler does nothing, so neither is checked.
+ */
+const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unknown>, path: string) => string[]>> = {
+  pullAgainIfType: (params, path) =>
+    (CARD_TYPES as readonly unknown[]).includes(params.cardType)
+      ? []
+      : [`field "${path}.params.cardType": must be one of ${CARD_TYPES.map((t) => `"${t}"`).join(", ")}`],
+};
+
+/** The problems with the params of each custom op in `effect`, nested ops included; `path` is where `effect` sits. */
+function customParamProblems(effect: Effect, path: string): string[] {
+  switch (effect.op) {
+    case "sequence":
+      return effect.steps.flatMap((step, i) => customParamProblems(step, `${path}.steps.${i}`));
+    case "choice":
+      return effect.options.flatMap((option, i) => customParamProblems(option.effect, `${path}.options.${i}.effect`));
+    case "optional":
+    case "forEach":
+      return customParamProblems(effect.effect, `${path}.effect`);
+    case "custom":
+      return Object.hasOwn(CUSTOM_HANDLER_PARAMS, effect.handler) ? CUSTOM_HANDLER_PARAMS[effect.handler]!(effect.params ?? {}, path) : [];
+    default:
+      return [];
+  }
+}
+
+/** Every effect a card runs, by the field it sits in. */
+function effectsOf(def: CardDef): [string, Effect][] {
+  const found: [string, Effect][] = [];
+  if ("effect" in def && def.effect !== undefined) found.push(["effect", def.effect]);
+  if (def.type === "monster") {
+    found.push(["penalty", def.penalty]);
+    if (def.slayEffect !== undefined) found.push(["slayEffect", def.slayEffect]);
+  }
+  const [field, passive] = passiveOf(def);
+  if (passive?.effect !== undefined) found.push([`${field}.effect`, passive.effect]);
+  return found;
 }
 
 function passiveOf(def: CardDef): [string, PassiveAbility | undefined] {
