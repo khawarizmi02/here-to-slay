@@ -329,6 +329,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       return pullStep(defs, state, frame, effect, events);
     case "custom":
       if (effect.handler === "rollHero") return rollHeroStep(defs, state, frame, events);
+      if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).
@@ -476,11 +477,39 @@ function pullStep(defs: CardIndex, state: GameState, frame: EffectFrame, effect:
     state.stack.pop();
     return;
   }
+  pullOne(state, frame.self, from!, events);
+  frame.pc++;
+}
+
+/** `player` takes one card at random from `from`'s hand, which must have one; the card taken. */
+function pullOne(state: GameState, player: PlayerId, from: PlayerId, events: GameEvent[]): CardInstanceId {
+  const theirs = playerState(state, from).hand;
   let i: number;
   [i, state.rng] = nextInt(theirs.length, state.rng);
   const card = theirs.splice(i, 1)[0]!;
-  playerState(state, frame.self).hand.push(card);
-  events.push({ type: "CARD_PULLED", player: frame.self, from: from!, card: { id: card, def: state.cards[card]! } });
+  playerState(state, player).hand.push(card);
+  events.push({ type: "CARD_PULLED", player, from, card: { id: card, def: state.cards[card]! } });
+  return card;
+}
+
+/**
+ * The custom handler "pullAgainIfType": the controller pulls a card at
+ * random from another player's hand, picked as a Decision, and if it is of
+ * the type `params.cardType` names, a second one from the same player.
+ */
+function pullAgainIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown> | undefined, events: GameEvent[]): void {
+  const from = playerRef(defs, state, frame, "from", { choose: "otherWithCards" }, "Choose a player to pull a card from", events);
+  if (from === undefined) return;
+  const theirs = from === null ? [] : playerState(state, from).hand;
+  // At most two pulls: the first always, the second only if the first card is of the named type.
+  const firstPulled = frame.bindings.firstPulled;
+  const pullNext = frame.pc === 0 || (frame.pc === 1 && firstPulled != null && defs.get(state.cards[firstPulled]!)?.type === params?.cardType);
+  if (!pullNext || theirs.length === 0) {
+    state.stack.pop();
+    return;
+  }
+  const card = pullOne(state, frame.self, from!, events);
+  if (frame.pc === 0) frame.bindings.firstPulled = card;
   frame.pc++;
 }
 

@@ -1,6 +1,7 @@
 import type { Effect, HeroFilter, PlayerRef } from "@here-to-slay/cards";
+import type { GameEvent, GameState } from "../src/index.js";
 import { describe, expect, it } from "vitest";
-import { answer, decision, engineWith, equip, hand, inParty, leader, party, rollHero, start } from "./scenario.js";
+import { answer, decision, engineWith, equip, give, hand, inParty, leader, party, rollHero, start } from "./scenario.js";
 
 const steal = (target: Partial<HeroFilter> = {}, from: PlayerRef = { choose: "otherWithHeroes" }): Effect => ({
   op: "steal",
@@ -340,5 +341,62 @@ describe("edge cases (TECHNICAL_DESIGN.md §7.6)", () => {
     expect(r.state).toMatchObject({ winner: "p2", winReason: "classes", phase: { kind: "gameOver" }, stack: [], pendingDecision: null });
     s = r.state;
     expect(party(s, "p3")).toEqual([]);
+  });
+});
+
+describe("custom handler pullAgainIfType", () => {
+  const pullAgain = (cardType: string): Effect => ({ op: "custom", handler: "pullAgainIfType", params: { cardType } });
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+  const pulled = (events: GameEvent[]) => events.filter((ev) => ev.type === "CARD_PULLED");
+
+  it("pulls a second card from the same player when the first is of the named type", () => {
+    const e = engineWith({ claw: pullAgain("hero") });
+    const state = handOf(start(e), "p2", "hero_bard#0", "hero_fighter#0", "hero_ranger#0");
+    let s = rollHero(e, state, "claw").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    const r = answer(e, s, "p2");
+    s = r.state;
+    expect(s.pendingDecision).toBeNull();
+    expect(pulled(r.events)).toHaveLength(2);
+    for (const ev of pulled(r.events)) expect(ev).toMatchObject({ player: "p1", from: "p2" });
+    // Never more than two, though the second is a hero too.
+    expect(hand(s, "p2")).toHaveLength(1);
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("pulls only one card when it isn't of the named type", () => {
+    const e = engineWith({ claw: pullAgain("hero") });
+    const state = handOf(start(e), "p2", "challenge#0", "challenge#1");
+    const r = answer(e, rollHero(e, state, "claw").state, "p2");
+    expect(pulled(r.events)).toHaveLength(1);
+    expect(hand(r.state, "p2")).toHaveLength(1);
+  });
+
+  it("checks the type the card names in its params", () => {
+    const e = engineWith({ knuckle: pullAgain("challenge") });
+    const state = handOf(start(e), "p2", "challenge#0", "challenge#1");
+    const r = answer(e, rollHero(e, state, "knuckle").state, "p2");
+    expect(pulled(r.events)).toHaveLength(2);
+    expect(hand(r.state, "p2")).toEqual([]);
+  });
+
+  it("stops when the hand is empty after the first pull, and does nothing when nobody has cards", () => {
+    const e = engineWith({ claw: pullAgain("hero") });
+    const state = handOf(handOf(start(e), "p2", "hero_bard#0"), "p3");
+    // Only p2 has cards, so p1 isn't asked whom.
+    const r = rollHero(e, state, "claw");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "CARD_PULLED"]);
+    expect(hand(r.state, "p1")).toContain("hero_bard#0");
+
+    const empty = handOf(handOf(start(e), "p2"), "p3");
+    const none = rollHero(e, empty, "claw");
+    expect(none.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(none.state.pendingDecision).toBeNull();
   });
 });
