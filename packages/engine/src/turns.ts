@@ -35,11 +35,17 @@ export function canDraw(state: GameState): boolean {
   return state.mainDeck.length > 0 || (state.config.reshuffleDiscardWhenDeckEmpty && state.discardPile.length > 0);
 }
 
-function reshuffleDiscardPile(state: GameState, events: GameEvent[]): void {
+/**
+ * Shuffles the discard pile under whatever is left of the main deck, if
+ * `reshuffleDiscardWhenDeckEmpty` allows: as a draw does when the deck runs out.
+ */
+export function reshuffleDiscardPile(state: GameState, events: GameEvent[]): void {
   if (!state.config.reshuffleDiscardWhenDeckEmpty || state.discardPile.length === 0) return;
-  [state.mainDeck, state.rng] = shuffle(state.discardPile, state.rng);
+  let shuffled: CardInstanceId[];
+  [shuffled, state.rng] = shuffle(state.discardPile, state.rng);
+  state.mainDeck = [...state.mainDeck, ...shuffled];
   state.discardPile = [];
-  events.push({ type: "DECK_RESHUFFLED", cards: state.mainDeck.length });
+  events.push({ type: "DECK_RESHUFFLED", cards: shuffled.length });
 }
 
 /** Discard and Redraw (§3.5): the whole hand goes face up to the discard pile, then the player draws 5. */

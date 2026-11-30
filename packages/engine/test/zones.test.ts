@@ -707,3 +707,83 @@ describe("custom handler eachOtherWithClass", () => {
     expect(load({ op: "custom", handler: "eachOtherWithClass" })).toThrow(CardLoadError);
   });
 });
+
+describe("custom handler lookTopTakeOne", () => {
+  const lookTake = (params: Record<string, unknown> = { count: 3 }): Effect => ({ op: "custom", handler: "lookTopTakeOne", params });
+  /** The main deck is exactly `cards`, top first; the rest of it goes to the discard pile. */
+  const deckOf = (state: GameState, ...cards: string[]) => {
+    for (const p of state.players) p.hand = p.hand.filter((c) => !cards.includes(c));
+    state.discardPile = [...state.discardPile, ...state.mainDeck].filter((c) => !cards.includes(c));
+    state.mainDeck = [...cards];
+    return state;
+  };
+
+  it("the controller takes one of the top cards, then puts the others back on top in the order they pick", () => {
+    const e = engineWith({ scout: lookTake() });
+    const state = deckOf(start(e), "challenge#0", "hero_bard#0", "item_plain#0", "challenge#1");
+    let s = rollHero(e, state, "scout").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard", discard: false });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "hero_bard#0", "item_plain#0"]);
+    // Only the controller sees the cards they look at.
+    expect(e.getPlayerView(s, "p2").pendingDecision).toEqual({ player: "p1" });
+    let r = answer(e, s, "hero_bard#0");
+    expect(hand(r.state, "p1")).toContain("hero_bard#0");
+    expect(r.events).toContainEqual({ type: "CARD_SEARCHED", player: "p1", from: "mainDeck", card: { id: "hero_bard#0", def: "hero_bard" } });
+    expect(e.getPlayerEvents(r.events, "p2")).toContainEqual({ type: "CARD_SEARCHED", player: "p1", from: "mainDeck" });
+    s = r.state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard" });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "item_plain#0"]);
+    // The first card picked goes on top; the last needs no pick.
+    r = answer(e, s, "item_plain#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.mainDeck).toEqual(["item_plain#0", "challenge#0", "challenge#1"]);
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("looks at the number of cards params.count names", () => {
+    const e = engineWith({ scout: lookTake({ count: 2 }) });
+    const state = deckOf(start(e), "challenge#0", "hero_bard#0", "item_plain#0");
+    const s = rollHero(e, state, "scout").state;
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "hero_bard#0"]);
+    const r = answer(e, s, "challenge#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.mainDeck).toEqual(["hero_bard#0", "item_plain#0"]);
+  });
+
+  it("a short deck gets the discard pile shuffled under it, as a draw would", () => {
+    const e = engineWith({ scout: lookTake() });
+    const state = deckOf(start(e), "challenge#0");
+    // The hero that rolls goes into the party, not the deck.
+    const pile = state.discardPile.filter((c) => c !== "hero_scout#0");
+    const r0 = rollHero(e, state, "scout");
+    expect(r0.events.map((ev) => ev.type)).toContain("DECK_RESHUFFLED");
+    const s = r0.state;
+    const options = decision(s).options.map((o) => o.id);
+    expect(options).toHaveLength(3);
+    expect(options).toContain("challenge#0");
+    // The cards still in the deck stay on top.
+    expect(s.mainDeck[0]).toBe("challenge#0");
+    expect(s.discardPile).toEqual([]);
+    expect([...s.mainDeck].sort()).toEqual([...pile, "challenge#0"].sort());
+  });
+
+  it("with no reshuffle, looks at what the deck has, and nothing when it is empty", () => {
+    const e = engineWith({ scout: lookTake() });
+    let r = rollHero(e, deckOf(start(e, { reshuffleDiscardWhenDeckEmpty: false }), "challenge#0", "hero_bard#0"), "scout");
+    expect(decision(r.state).options.map((o) => o.id).sort()).toEqual(["challenge#0", "hero_bard#0"]);
+    r = answer(e, r.state, "challenge#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.mainDeck).toEqual(["hero_bard#0"]);
+
+    r = rollHero(e, deckOf(start(e, { reshuffleDiscardWhenDeckEmpty: false })), "scout");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("fails as the cards load when its params can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ scout: effect }));
+    expect(load(lookTake())).not.toThrow();
+    expect(load(lookTake({ count: 0 }))).toThrow(/card "hero_scout": field "effect.params.count": must be a whole number above 0/);
+    expect(load({ op: "custom", handler: "lookTopTakeOne" })).toThrow(CardLoadError);
+  });
+});

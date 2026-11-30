@@ -11,7 +11,7 @@ import { actionCost, passiveSourcesAt, rollBonus, type HookContext } from "./pas
 import { fromPlayer, playerState } from "./players.js";
 import { nextInt, rollD6, shuffle } from "./rng.js";
 import { heroClass } from "./selectors.js";
-import { discardFromHand, drawCards, turnStep } from "./turns.js";
+import { discardFromHand, drawCards, reshuffleDiscardPile, turnStep } from "./turns.js";
 import { checkWin } from "./wins.js";
 import { openWindow } from "./windows.js";
 import {
@@ -334,6 +334,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "eachOtherWithClass") return eachOtherWithClassStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "lookTopTakeOne") return lookTopTakeOneStep(defs, state, frame, effect.params ?? {}, events);
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).
@@ -597,6 +598,57 @@ function discardUpToThenDestroyEachStep(defs: CardIndex, state: GameState, frame
   }
   if (frame.pc === 0) state.stack.pop();
   else become(state, frame, { op: "sequence", steps: Array.from({ length: frame.pc }, () => DESTROY_A_HERO) });
+}
+
+/**
+ * The custom handler "lookTopTakeOne": `self` looks at the top
+ * `params.count` cards of the main deck and adds one to their hand, picked
+ * as a Decision. Then they put the others back on top in the order they
+ * pick, one Decision per card, the first picked on top. A deck short of
+ * `count` gets the discard pile shuffled under it, as a draw would; with
+ * still too few cards, they look at what there is.
+ */
+function lookTopTakeOneStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  const count = params.count as number;
+  if (frame.pc === 0) {
+    if (state.mainDeck.length < count) reshuffleDiscardPile(state, events);
+    // The cards stay in the deck until placed; remembered by position, as bindings hold single cards.
+    state.mainDeck.slice(0, count).forEach((card, i) => (frame.bindings[`look${i}`] = card));
+    frame.pc = 1;
+  }
+  const looked = Object.entries(frame.bindings)
+    .filter(([key, card]) => key.startsWith("look") && card != null && state.mainDeck.includes(card))
+    .map(([, card]) => card!);
+  if (frame.pc === 1) {
+    if (looked.length === 0) {
+      state.stack.pop();
+      return;
+    }
+    if (!("take" in frame.bindings)) {
+      const prompt = `${sourceName(defs, state, frame)}: choose a card to add to your hand`;
+      ask(defs, state, frame, "take", { player: frame.self, kind: "chooseCard", prompt, options: decisionOptions(state, { cards: looked }), discard: false }, events);
+      return;
+    }
+    frame.pc = 2;
+    const card = frame.bindings.take;
+    if (card != null && looked.includes(card)) {
+      state.mainDeck = state.mainDeck.filter((c) => c !== card);
+      playerState(state, frame.self).hand.push(card);
+      events.push({ type: "CARD_SEARCHED", player: frame.self, from: "mainDeck", card: { id: card, def: state.cards[card]! } });
+    }
+    return;
+  }
+  // The cards placed so far, the first on top.
+  const placed: CardInstanceId[] = [];
+  for (let i = 0; `top${i}` in frame.bindings; i++) placed.push(frame.bindings[`top${i}`]!);
+  const left = looked.filter((c) => !placed.includes(c));
+  if (left.length > 0) {
+    const prompt = `${sourceName(defs, state, frame)}: choose the card to put on top of the deck (${placed.length + 1} of ${placed.length + left.length})`;
+    ask(defs, state, frame, `top${placed.length}`, { player: frame.self, kind: "chooseCard", prompt, options: decisionOptions(state, { cards: left }), discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  state.mainDeck = [...placed, ...state.mainDeck.filter((c) => !placed.includes(c))];
 }
 
 /**
