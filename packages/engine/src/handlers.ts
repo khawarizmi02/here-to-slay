@@ -87,6 +87,8 @@ const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unk
   ],
   discardUpToThenDestroyEach: (params, path) =>
     Number.isInteger(params.max) && (params.max as number) > 0 ? [] : [`field "${path}.params.max": must be a whole number above 0`],
+  pullThenVictimMayDraw: (params, path) =>
+    Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`],
   lookTopTakeOne: (params, path) =>
     Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`],
   drawUntilHandSize: (params, path) =>

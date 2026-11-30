@@ -331,6 +331,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "rollHero") return rollHeroStep(defs, state, frame, events);
       if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
       if (effect.handler === "stealThenPullSamePlayer") return stealThenPullSamePlayerStep(defs, state, frame, events);
+      if (effect.handler === "pullThenVictimMayDraw") return pullThenVictimMayDrawStep(defs, state, frame, effect.params!.count as number, events);
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
       if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
@@ -552,6 +553,36 @@ function stealThenPullSamePlayerStep(defs: CardIndex, state: GameState, frame: E
   }
   state.stack.pop();
   if (playerState(state, from).hand.length > 0) pullOne(state, frame.self, from, events);
+}
+
+/** What the player pulled from by "pullThenVictimMayDraw" may do. */
+const DRAW_A_CARD: Effect = { op: "draw", who: "self", amount: 1 };
+
+/**
+ * The custom handler "pullThenVictimMayDraw": the controller pulls `count`
+ * cards at random from another player's hand, picked as a Decision among
+ * those with cards (all of it, if it has fewer). That player may then draw
+ * a card, a "you may" Decision of theirs.
+ */
+function pullThenVictimMayDrawStep(defs: CardIndex, state: GameState, frame: EffectFrame, count: number, events: GameEvent[]): void {
+  const from = playerRef(defs, state, frame, "from", { choose: "otherWithCards" }, `Choose a player to pull ${cards(count)} from`, events);
+  if (from === undefined) return;
+  if (from === null) {
+    state.stack.pop();
+    return;
+  }
+  if (frame.pc < count && playerState(state, from).hand.length > 0) {
+    pullOne(state, frame.self, from, events);
+    frame.pc++;
+    return;
+  }
+  if (!("draw" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: you may draw a card`;
+    ask(defs, state, frame, "draw", { player: from, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false, effect: DRAW_A_CARD }, events);
+    return;
+  }
+  state.stack.pop();
+  if (frame.bindings.draw === ACCEPT) drawCards(defs, state, from, 1, events);
 }
 
 /**

@@ -465,6 +465,67 @@ describe("custom handler stealThenPullSamePlayer", () => {
   });
 });
 
+describe("custom handler pullThenVictimMayDraw", () => {
+  const raid = (params: Record<string, unknown> = { count: 2 }): Effect => ({ op: "custom", handler: "pullThenVictimMayDraw", params });
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("pulls params.count cards from the chosen player, who may then draw a card", () => {
+    const e = engineWith({ raid: raid() });
+    const state = handOf(start(e), "p2", "challenge#0", "challenge#1", "hero_bard#0");
+    let s = rollHero(e, state, "raid").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    const r = answer(e, s, "p2");
+    s = r.state;
+    expect(r.events.map((ev) => ev.type)).toEqual(["CARD_PULLED", "CARD_PULLED"]);
+    for (const ev of r.events) expect(ev).toMatchObject({ player: "p1", from: "p2" });
+    expect(hand(s, "p2")).toHaveLength(1);
+    expect(decision(s)).toMatchObject({ player: "p2", kind: "confirmOptional", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["decline", "accept"]);
+
+    const drew = answer(e, s, "accept");
+    expect(drew.events.map((ev) => ev.type)).toEqual(["CARD_DRAWN"]);
+    expect(drew.events[0]).toMatchObject({ player: "p2" });
+    expect(hand(drew.state, "p2")).toHaveLength(2);
+    expect(drew.state.pendingDecision).toBeNull();
+    expect(drew.state.phase).toEqual({ kind: "action" });
+
+    const declined = answer(e, s, "decline");
+    expect(declined.events).toEqual([]);
+    expect(hand(declined.state, "p2")).toHaveLength(1);
+    expect(declined.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("pulls what there is from a short hand, and still offers the draw", () => {
+    const e = engineWith({ raid: raid({ count: 3 }) });
+    const state = handOf(start(e), "p2", "challenge#0");
+    const r = answer(e, rollHero(e, state, "raid").state, "p2");
+    expect(r.events.map((ev) => ev.type)).toEqual(["CARD_PULLED"]);
+    expect(hand(r.state, "p2")).toEqual([]);
+    expect(decision(r.state)).toMatchObject({ player: "p2", kind: "confirmOptional" });
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ raid: raid() });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "raid");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("fails as the cards load when params.count isn't a whole number above 0", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ raid: effect }));
+    expect(load(raid())).not.toThrow();
+    expect(load(raid({ count: 0 }))).toThrow(/card "hero_raid": field "effect.params.count": must be a whole number above 0/);
+    expect(load({ op: "custom", handler: "pullThenVictimMayDraw" })).toThrow(CardLoadError);
+  });
+});
+
 describe("custom handler eachOtherDiscardsTakeOne", () => {
   const gather: Effect = { op: "custom", handler: "eachOtherDiscardsTakeOne" };
   /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
