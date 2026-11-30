@@ -319,6 +319,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "pullThenVictimMayDraw") return pullThenVictimMayDrawStep(defs, state, frame, effect.params!.count as number, events);
       if (effect.handler === "pullThenDiscardOneOfThem") return pullThenDiscardOneOfThemStep(defs, state, frame, effect.params!.count as number, events);
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
+      if (effect.handler === "eachOtherGivesCard") return eachOtherGivesCardStep(defs, state, frame, events);
       if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "eachOtherWithClass") return eachOtherWithClassStep(defs, state, frame, effect.params ?? {}, events);
@@ -1057,6 +1058,36 @@ function eachOtherDiscardsTakeOneStep(defs: CardIndex, state: GameState, frame: 
   state.discardPile = state.discardPile.filter((c) => c !== card);
   playerState(state, frame.self).hand.push(card);
   events.push({ type: "CARD_SEARCHED", player: frame.self, from: "discardPile", card: { id: card, def: state.cards[card]! } });
+}
+
+/**
+ * The custom handler "eachOtherGivesCard": each other player with cards, in
+ * turn order after `self`, picks a card from their hand as a Decision and
+ * gives it to `self`. A player with no cards is skipped.
+ */
+function eachOtherGivesCardStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  frame.players ??= fromPlayer(state, frame.self).slice(1);
+  const next = frame.players[frame.pc];
+  if (next === undefined) {
+    state.stack.pop();
+    return;
+  }
+  const hand = playerState(state, next).hand;
+  if (hand.length > 0) {
+    const key = `give${frame.pc}`;
+    if (!(key in frame.bindings)) {
+      const prompt = `${sourceName(defs, state, frame)}: choose a card to give`;
+      ask(defs, state, frame, key, { player: next, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: hand }), discard: false }, events);
+      return;
+    }
+    const card = frame.bindings[key];
+    if (card != null && hand.includes(card)) {
+      hand.splice(hand.indexOf(card), 1);
+      playerState(state, frame.self).hand.push(card);
+      events.push({ type: "CARD_PULLED", player: frame.self, from: next, card: { id: card, def: state.cards[card]! } });
+    }
+  }
+  frame.pc++;
 }
 
 /**

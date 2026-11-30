@@ -639,6 +639,57 @@ describe("custom handler eachOtherDiscardsTakeOne", () => {
   });
 });
 
+describe("custom handler eachOtherGivesCard", () => {
+  const tithe: Effect = { op: "custom", handler: "eachOtherGivesCard" };
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("has each other player give the controller a card of their choice", () => {
+    const e = engineWith({ tithe });
+    const state = handOf(handOf(start(e), "p2", "hero_bard#0", "challenge#0"), "p3", "hero_fighter#0", "challenge#1");
+    let s = rollHero(e, state, "tithe").state;
+    // In turn order after the controller, each giver picks from their own hand.
+    expect(decision(s)).toMatchObject({ player: "p2", kind: "chooseCardFromHand", discard: false });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "hero_bard#0"]);
+    let r = answer(e, s, "hero_bard#0");
+    s = r.state;
+    expect(r.events).toContainEqual(expect.objectContaining({ type: "CARD_PULLED", player: "p1", from: "p2" }));
+    expect(decision(s)).toMatchObject({ player: "p3", kind: "chooseCardFromHand", discard: false });
+    r = answer(e, s, "challenge#1");
+    s = r.state;
+    expect(hand(s, "p1")).toEqual(expect.arrayContaining(["hero_bard#0", "challenge#1"]));
+    expect(hand(s, "p2")).toEqual(["challenge#0"]);
+    expect(hand(s, "p3")).toEqual(["hero_fighter#0"]);
+    expect(s.discardPile).not.toContain("hero_bard#0");
+    expect(s.pendingDecision).toBeNull();
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("skips a player with no cards", () => {
+    const e = engineWith({ tithe });
+    const state = handOf(handOf(start(e), "p2"), "p3", "hero_fighter#0", "challenge#1");
+    let s = rollHero(e, state, "tithe").state;
+    expect(decision(s)).toMatchObject({ player: "p3" });
+    s = answer(e, s, "challenge#1").state;
+    expect(s.pendingDecision).toBeNull();
+    expect(hand(s, "p1")).toContain("challenge#1");
+    expect(hand(s, "p3")).toEqual(["hero_fighter#0"]);
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ tithe });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "tithe");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});
+
 describe("custom handler drawRevealThen", () => {
   const drawReveal = (params: Record<string, unknown> = { count: 2, cardType: "challenge", then: "destroy" }): Effect => ({
     op: "custom",
