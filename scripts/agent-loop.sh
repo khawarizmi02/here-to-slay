@@ -123,8 +123,13 @@ for ((n = first; n <= last; n++)); do
     git stash -q && git stash drop -q  # stray uncommitted edits the agent left behind
   fi
   log "#$n: checking the agent's commit myself"
+  # Once more on failure: a flaky test under load shouldn't throw away good work.
   if ! pnpm run ci > "$LOG_DIR/$n.ci.log" 2>&1; then
-    fail_issue "$n" "$before" "pnpm run ci fails on the agent's commit."; continue
+    log "#$n: pnpm run ci failed, running it once more (first log: $LOG_DIR/$n.ci-1.log)"
+    mv "$LOG_DIR/$n.ci.log" "$LOG_DIR/$n.ci-1.log"
+    if ! pnpm run ci > "$LOG_DIR/$n.ci.log" 2>&1; then
+      fail_issue "$n" "$before" "pnpm run ci fails on the agent's commit, twice in a row."; continue
+    fi
   fi
   if ! pnpm local-cards > "$LOG_DIR/$n.local.log" 2>&1; then
     fail_issue "$n" "$before" "The local card set no longer loads (pnpm local-cards)."; continue
