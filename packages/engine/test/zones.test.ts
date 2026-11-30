@@ -465,6 +465,113 @@ describe("custom handler stealThenPullSamePlayer", () => {
   });
 });
 
+describe("custom handler stealThenRollIt", () => {
+  const nab: Effect = { op: "custom", handler: "stealThenRollIt" };
+  const drawTwo: Effect = { op: "draw", who: "self", amount: 2 };
+
+  it("the controller steals a hero of their choice, then rolls for it at once, spending no action point", () => {
+    const e = engineWith({ nab, drawer: drawTwo });
+    const state = inParty(inParty(start(e), "p2", "hero_drawer#0", "hero_bard#0"), "p3", "hero_ranger#0");
+    let s = rollHero(e, state, "nab").state;
+    const ap = s.actionPoints;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    s = answer(e, s, "p2").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_drawer#0"]);
+    const handBefore = hand(s, "p1").length;
+    const r = passAll(e, answer(e, dice(s, 4, 3), "hero_drawer#0").state);
+    expect(party(r.state, "p1").map((h) => h.instanceId)).toEqual(["hero_nab#0", "hero_drawer#0"]);
+    expect(party(r.state, "p1")[1]!.rolledThisTurn).toBe(true);
+    expect(r.events.map((ev) => ev.type)).toEqual(["ROLL_RESOLVED", "CARD_DRAWN", "CARD_DRAWN"]);
+    expect(r.events[0]).toMatchObject({ rollKind: "heroEffect", hero: { id: "hero_drawer#0" }, succeeded: true });
+    expect(hand(r.state, "p1").length).toBe(handBefore + 2);
+    expect(r.state.actionPoints).toBe(ap);
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("a failed roll uses the stolen hero's roll and does nothing more", () => {
+    const e = engineWith({ nab, drawer: drawTwo });
+    const state = inParty(start(e), "p2", "hero_drawer#0");
+    const handBefore = hand(state, "p1").length;
+    // Only one hero to steal: no Decision. Its roll of 2 fails.
+    const s = roll(e, dice(inParty(state, "p1", "hero_nab#0"), 4, 3, 1, 1), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_nab#0" }).state;
+    expect(s.pendingDecision).toBeNull();
+    expect(party(s, "p1").map((h) => h.instanceId)).toEqual(["hero_nab#0", "hero_drawer#0"]);
+    expect(hand(s, "p1").length).toBe(handBefore);
+    expect(party(s, "p1")[1]!.rolledThisTurn).toBe(true);
+  });
+
+  it("can't roll a stolen hero that already rolled this turn, unless rollFlagFollowsHero is off", () => {
+    const e = engineWith({ nab, drawer: drawTwo });
+    const rolled = inParty(start(e), "p2", "hero_drawer#0");
+    party(rolled, "p2")[0]!.rolledThisTurn = true;
+    const r = rollHero(e, rolled, "nab");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "HERO_STOLEN"]);
+    expect(party(r.state, "p1").map((h) => h.instanceId)).toEqual(["hero_nab#0", "hero_drawer#0"]);
+
+    const reset = inParty(start(e, { rollFlagFollowsHero: false }), "p2", "hero_drawer#0");
+    party(reset, "p2")[0]!.rolledThisTurn = true;
+    const again = roll(e, dice(inParty(reset, "p1", "hero_nab#0"), 4, 3, 1, 1), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_nab#0" });
+    expect(again.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "HERO_STOLEN", "DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(again.events[3]).toMatchObject({ rollKind: "heroEffect", hero: { id: "hero_drawer#0" } });
+  });
+
+  it("does nothing when no other player has a hero", () => {
+    const e = engineWith({ nab });
+    const r = rollHero(e, start(e), "nab");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});
+
+describe("custom handler stealAndSwapSelf", () => {
+  const swap: Effect = { op: "custom", handler: "stealAndSwapSelf" };
+  const ids = (s: GameState, player: string) => party(s, player).map((h) => h.instanceId);
+
+  it("the controller steals a hero of their choice from a player they choose, then this hero moves to that player's party", () => {
+    const e = engineWith({ swap });
+    const state = inParty(inParty(start(e), "p2", "hero_fighter#0", "hero_bard#0"), "p3", "hero_ranger#0");
+    let s = rollHero(e, state, "swap").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    s = answer(e, s, "p2").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_fighter#0"]);
+    const r = answer(e, s, "hero_bard#0");
+    expect(r.events).toEqual([
+      { type: "HERO_STOLEN", player: "p1", from: "p2", hero: { id: "hero_bard#0", def: "hero_bard" }, item: null },
+      { type: "HERO_MOVED", player: "p1", to: "p2", hero: { id: "hero_swap#0", def: "hero_swap" }, item: null },
+    ]);
+    expect(ids(r.state, "p1")).toEqual(["hero_bard#0"]);
+    expect(ids(r.state, "p2")).toEqual(["hero_fighter#0", "hero_swap#0"]);
+    // It keeps its roll flag (rollFlagFollowsHero), so its new owner can't roll it again this turn.
+    expect(party(r.state, "p2")[1]!.rolledThisTurn).toBe(true);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("this hero takes its item with it", () => {
+    const e = engineWith({ swap });
+    const state = equip(inParty(inParty(start(e), "p1", "hero_swap#0"), "p2", "hero_fighter#0"), "hero_swap#0", "item_plain#0");
+    const r = roll(e, dice(state, 4, 3), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_swap#0" });
+    expect(r.events.at(-1)).toMatchObject({ type: "HERO_MOVED", player: "p1", to: "p2", item: { id: "item_plain#0" } });
+    expect(party(r.state, "p2").find((h) => h.instanceId === "hero_swap#0")!.equippedItem).toBe("item_plain#0");
+  });
+
+  it("skips a protected party, and does nothing when no other player has a hero to steal", () => {
+    const e = engineWith({ swap });
+    const state = inParty(inParty(start(e), "p2", "hero_fighter#0"), "p3", "hero_ranger#0");
+    state.players.find((p) => p.id === "p2")!.protectedFrom.push("steal");
+    // Only p3 can be stolen from: no Decision.
+    const r = rollHero(e, state, "swap");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "HERO_STOLEN", "HERO_MOVED"]);
+    expect(ids(r.state, "p3")).toEqual(["hero_swap#0"]);
+
+    const none = rollHero(e, start(e), "swap");
+    expect(none.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(ids(none.state, "p1")).toEqual(["hero_swap#0"]);
+  });
+});
+
 describe("custom handler pullThenVictimMayDraw", () => {
   const raid = (params: Record<string, unknown> = { count: 2 }): Effect => ({ op: "custom", handler: "pullThenVictimMayDraw", params });
   /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
@@ -575,6 +682,57 @@ describe("custom handler eachOtherDiscardsTakeOne", () => {
     const e = engineWith({ gather });
     const state = handOf(handOf(start(e), "p2"), "p3");
     const r = rollHero(e, state, "gather");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});
+
+describe("custom handler eachOtherGivesCard", () => {
+  const tithe: Effect = { op: "custom", handler: "eachOtherGivesCard" };
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("has each other player give the controller a card of their choice", () => {
+    const e = engineWith({ tithe });
+    const state = handOf(handOf(start(e), "p2", "hero_bard#0", "challenge#0"), "p3", "hero_fighter#0", "challenge#1");
+    let s = rollHero(e, state, "tithe").state;
+    // In turn order after the controller, each giver picks from their own hand.
+    expect(decision(s)).toMatchObject({ player: "p2", kind: "chooseCardFromHand", discard: false });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "hero_bard#0"]);
+    let r = answer(e, s, "hero_bard#0");
+    s = r.state;
+    expect(r.events).toContainEqual(expect.objectContaining({ type: "CARD_PULLED", player: "p1", from: "p2" }));
+    expect(decision(s)).toMatchObject({ player: "p3", kind: "chooseCardFromHand", discard: false });
+    r = answer(e, s, "challenge#1");
+    s = r.state;
+    expect(hand(s, "p1")).toEqual(expect.arrayContaining(["hero_bard#0", "challenge#1"]));
+    expect(hand(s, "p2")).toEqual(["challenge#0"]);
+    expect(hand(s, "p3")).toEqual(["hero_fighter#0"]);
+    expect(s.discardPile).not.toContain("hero_bard#0");
+    expect(s.pendingDecision).toBeNull();
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("skips a player with no cards", () => {
+    const e = engineWith({ tithe });
+    const state = handOf(handOf(start(e), "p2"), "p3", "hero_fighter#0", "challenge#1");
+    let s = rollHero(e, state, "tithe").state;
+    expect(decision(s)).toMatchObject({ player: "p3" });
+    s = answer(e, s, "challenge#1").state;
+    expect(s.pendingDecision).toBeNull();
+    expect(hand(s, "p1")).toContain("challenge#1");
+    expect(hand(s, "p3")).toEqual(["hero_fighter#0"]);
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ tithe });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "tithe");
     expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
     expect(r.state.pendingDecision).toBeNull();
   });
@@ -1431,5 +1589,105 @@ describe("custom handler returnCursedItem", () => {
     expect(r.state.pendingDecision).toBeNull();
     expect(party(r.state, "p1")[0]!.equippedItem).toBe("item_plain#0");
     expect(party(r.state, "p2")[0]!.equippedItem).toBe("cursed_a#0");
+  });
+});
+
+describe("custom handler cannotBeChallenged", () => {
+  const unchallengeable = (until: unknown = "endOfTurn"): Effect => ({ op: "custom", handler: "cannotBeChallenged", params: { until } });
+  const endTurn = (e: ReturnType<typeof engineWith>, state: GameState) => act(e, state, { type: "END_TURN", player: state.activePlayer }).state;
+
+  it("for the rest of the controller's turn, cards they play open no Challenge Window, even with Challenges in other hands", () => {
+    const e = engineWith({ steady: unchallengeable() });
+    const r = rollHero(e, give(start(e, { freeRollOnHeroPlay: false }), "p2", "challenge#0"), "steady");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+
+    const played = act(e, give(r.state, "p1", "hero_bard#0"), { type: "PLAY_HERO", player: "p1", card: "hero_bard#0" });
+    expect(played.events).toEqual([{ type: "HERO_PLAYED", player: "p1", card: { id: "hero_bard#0", def: "hero_bard" } }]);
+    expect(party(played.state, "p1").map((h) => h.instanceId)).toContain("hero_bard#0");
+    expect(e.getLegalActions(played.state, "p2")).toEqual([]);
+  });
+
+  it("ends with the turn: other players' cards stay open to Challenges, and the controller's are again from their next turn", () => {
+    const e = engineWith({ steady: unchallengeable() });
+    let s = endTurn(e, rollHero(e, start(e, { freeRollOnHeroPlay: false }), "steady").state);
+    const other = act(e, give(s, "p2", "hero_bard#0"), { type: "PLAY_HERO", player: "p2", card: "hero_bard#0" });
+    expect(other.events.map((ev) => ev.type)).toEqual(["CHALLENGE_WINDOW_OPENED"]);
+    s = endTurn(e, endTurn(e, passAll(e, other.state).state));
+    expect(s.activePlayer).toBe("p1");
+    const mine = act(e, give(s, "p1", "hero_ranger#0"), { type: "PLAY_HERO", player: "p1", card: "hero_ranger#0" });
+    expect(mine.events.map((ev) => ev.type)).toEqual(["CHALLENGE_WINDOW_OPENED"]);
+  });
+
+  it("fails as the cards load when params.until is one it can't run with", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ steady: effect }));
+    expect(load(unchallengeable())).not.toThrow();
+    expect(load({ op: "custom", handler: "cannotBeChallenged" })).not.toThrow();
+    expect(load(unchallengeable("nextTurn"))).toThrow(/card "hero_steady": field "effect.params.until": must be "endOfTurn"/);
+  });
+});
+
+describe("custom handler rollBonusThisTurn", () => {
+  const boost = (value: unknown): Effect => ({ op: "custom", handler: "rollBonusThisTurn", params: { value } });
+  const endTurn = (e: ReturnType<typeof engineWith>, state: GameState) => act(e, state, { type: "END_TURN", player: state.activePlayer }).state;
+  const bonuses = (events: GameEvent[], player = "p1") =>
+    events.flatMap((ev) => (ev.type === "DICE_ROLLED" && ev.player === player ? [ev.bonus] : []));
+
+  it("adds params.value to every roll the controller makes this turn, Challenge rolls too, and several stack; no Decision", () => {
+    const e = engineWith({ small: boost(2), big: boost(3) });
+    const first = rollHero(e, start(e, { freeRollOnHeroPlay: false }), "small");
+    expect(first.state.pendingDecision).toBeNull();
+    expect(bonuses(first.events)).toEqual([0]);
+
+    const second = roll(e, dice(inParty(first.state, "p1", "hero_big#0"), 4, 3), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_big#0" });
+    expect(bonuses(second.events)).toEqual([2]);
+    expect(second.events.find((ev) => ev.type === "DICE_ROLLED")).toMatchObject({ dice: [4, 3], bonus: 2, total: 9 });
+
+    const played = act(e, give(give(second.state, "p1", "hero_bard#0"), "p2", "challenge#0"), { type: "PLAY_HERO", player: "p1", card: "hero_bard#0" });
+    const challenged = act(e, dice(played.state, 1, 1, 1, 1), { type: "PLAY_CHALLENGE", player: "p2", card: "challenge#0" });
+    expect(bonuses(challenged.events, "p1")).toEqual([5]);
+    expect(bonuses(challenged.events, "p2")).toEqual([0]);
+  });
+
+  it("ends with the turn: no other player gets it, and the controller's next turn starts without it", () => {
+    const e = engineWith({ small: boost(2), plain: { op: "draw", who: "self", amount: 1 } });
+    let s = endTurn(e, rollHero(e, start(e, { freeRollOnHeroPlay: false }), "small").state);
+    expect(s.activePlayer).toBe("p2");
+    const other = roll(e, dice(inParty(s, "p2", "hero_bard#0"), 4, 3), { type: "ROLL_HERO_EFFECT", player: "p2", hero: "hero_bard#0" });
+    expect(bonuses(other.events, "p2")).toEqual([0]);
+    s = endTurn(e, endTurn(e, other.state));
+    expect(s.activePlayer).toBe("p1");
+    const mine = roll(e, dice(inParty(s, "p1", "hero_plain#0"), 4, 3), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_plain#0" });
+    expect(bonuses(mine.events)).toEqual([0]);
+  });
+
+  it("fails as the cards load when params.value isn't a whole number", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ small: effect }));
+    expect(load(boost(2))).not.toThrow();
+    expect(load({ op: "custom", handler: "rollBonusThisTurn" })).toThrow(/card "hero_small": field "effect.params.value": must be a whole number above 0/);
+    expect(load(boost(0))).toThrow(/field "effect.params.value": must be a whole number above 0/);
+    expect(load(boost(1.5))).toThrow(/field "effect.params.value": must be a whole number above 0/);
+  });
+});
+
+describe("custom handler doNothing", () => {
+  const nothing: Effect = { op: "custom", handler: "doNothing" };
+
+  it("a successful roll resolves with nothing changed: no Decision, no events past the roll", () => {
+    const e = engineWith({ idle: nothing });
+    const s = start(e, { freeRollOnHeroPlay: false });
+    const hands = s.players.map((p) => [...p.hand]);
+    const r = rollHero(e, s, "idle");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.stack).toEqual([]);
+    expect(r.state.players.map((p) => p.hand)).toEqual(hands);
+  });
+
+  it("fails as the cards load when it is given params", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ idle: effect }));
+    expect(load(nothing)).not.toThrow();
+    expect(load({ ...nothing, params: {} })).not.toThrow();
+    expect(load({ ...nothing, params: { count: 1 } })).toThrow(/card "hero_idle": field "effect.params": doNothing takes no params/);
   });
 });

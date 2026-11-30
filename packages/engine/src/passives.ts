@@ -74,9 +74,13 @@ const BASE_COST: Record<CostedAction, number> = {
   DISCARD_AND_REDRAW: 3,
 };
 
-/** What passives add to `player`'s roll (§4.4 `getRollBonus`): the sum of their matching `modifyRollTotal` values. */
+/**
+ * What `player`'s roll gets on top of the dice (§4.4 `getRollBonus`): the
+ * sum of their passives' matching `modifyRollTotal` values, plus any
+ * `rollBonusThisTurn` (§5.5) they have this turn.
+ */
 export function rollBonus(defs: CardIndex, state: GameState, player: PlayerId, ctx: HookContext): number {
-  return modifierTotal(defs, state, player, "modifyRollTotal", ctx);
+  return modifierTotal(defs, state, player, "modifyRollTotal", ctx) + state.players.find((p) => p.id === player)!.rollBonusThisTurn;
 }
 
 /** `player`'s hand limit (§3.4), after `modifyHandLimit` passives. Never below 0. */

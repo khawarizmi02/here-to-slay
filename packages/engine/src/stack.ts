@@ -5,7 +5,7 @@ import { DESTROY_A_HERO, passiveHandler, REVEAL_THEN } from "./handlers.js";
 import { heroDef, playableHeroes, rollableHeroes, startHeroRoll } from "./heroes.js";
 import { closeModifierWindow, pushModifierWindow } from "./modifiers.js";
 import { monsterAttackOutcome, monsterDef, pushPenalty, slayMonster } from "./monsters.js";
-import { discardHero, heroesMatching, stealHero, unprotected, type OwnedHero } from "./party.js";
+import { discardHero, heroesMatching, moveHero, stealHero, unprotected, type OwnedHero } from "./party.js";
 import { cardPlayStep, playableItems, playableMagic, pushCardPlay } from "./plays.js";
 import { actionCost, passiveSourcesAt, rollBonus, type HookContext } from "./passives.js";
 import { fromPlayer, playerState } from "./players.js";
@@ -315,9 +315,12 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
       if (effect.handler === "destroyKeepItem") return destroyStep(defs, state, frame, ANOTHER_PLAYERS_HERO, true, events);
       if (effect.handler === "stealThenPullSamePlayer") return stealThenPullSamePlayerStep(defs, state, frame, events);
+      if (effect.handler === "stealThenRollIt") return stealThenRollItStep(defs, state, frame, events);
+      if (effect.handler === "stealAndSwapSelf") return stealAndSwapSelfStep(defs, state, frame, events);
       if (effect.handler === "pullThenVictimMayDraw") return pullThenVictimMayDrawStep(defs, state, frame, effect.params!.count as number, events);
       if (effect.handler === "pullThenDiscardOneOfThem") return pullThenDiscardOneOfThemStep(defs, state, frame, effect.params!.count as number, events);
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
+      if (effect.handler === "eachOtherGivesCard") return eachOtherGivesCardStep(defs, state, frame, events);
       if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "eachOtherWithClass") return eachOtherWithClassStep(defs, state, frame, effect.params ?? {}, events);
@@ -334,11 +337,28 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
         if (!protectedFrom.includes(against)) protectedFrom.push(against);
         return;
       }
+      if (effect.handler === "cannotBeChallenged") {
+        // For the rest of the turn, cards `self` plays open no Challenge Window. No Decision.
+        state.stack.pop();
+        playerState(state, frame.self).unchallengeable = true;
+        return;
+      }
+      if (effect.handler === "rollBonusThisTurn") {
+        // For the rest of the turn, every roll `self` makes adds `params.value`; several stack. No Decision.
+        state.stack.pop();
+        playerState(state, frame.self).rollBonusThisTurn += effect.params!.value as number;
+        return;
+      }
       if (effect.handler === "drawUntilHandSize") {
         // `self` draws until their hand holds `params.size` cards; nothing if it already does.
         state.stack.pop();
         const short = (effect.params!.size as number) - playerState(state, frame.self).hand.length;
         if (short > 0) drawCards(defs, state, frame.self, short, events);
+        return;
+      }
+      if (effect.handler === "doNothing") {
+        // A hero whose effect does nothing at all. No Decision, no event.
+        state.stack.pop();
         return;
       }
       // A passive's handler, checked as the cards loaded.
@@ -605,6 +625,62 @@ function stealThenPullSamePlayerStep(defs: CardIndex, state: GameState, frame: E
   }
   state.stack.pop();
   if (playerState(state, from).hand.length > 0) pullOne(state, frame.self, from, events);
+}
+
+/**
+ * The custom handler "stealThenRollIt": the controller STEALs a hero of their
+ * choice from another player, the player and the hero each a Decision, then
+ * once the steal's passives have run rolls for that hero, spending no action
+ * point, if it is still in their party and hasn't rolled this turn.
+ */
+function stealThenRollItStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  if (frame.pc === 0) {
+    const fits = unprotected(state, heroesMatching(defs, state, frame.self, { owner: "other" }), "steal");
+    const hasFit = (id: PlayerId) => fits.some((c) => c.owner === id);
+    const from = playerRef(defs, state, frame, "from", { choose: "other" }, "Choose a player to steal a hero from", events, hasFit);
+    if (from === undefined) return;
+    const picked = pickHero(defs, state, frame, "hero", frame.self, fits.filter((c) => c.owner === from), "Choose a hero to steal", events);
+    if (picked === undefined) return;
+    if (picked === null) {
+      state.stack.pop();
+      return;
+    }
+    // The roll waits on this frame while the steal's passives run above it.
+    frame.pc = 1;
+    stealHero(defs, state, frame.self, picked.owner, picked.hero, events);
+    return;
+  }
+  state.stack.pop();
+  const hero = frame.bindings.hero!;
+  if (rollableHeroes(state, frame.self).includes(hero)) startHeroRoll(state, frame.self, hero);
+}
+
+/**
+ * The custom handler "stealAndSwapSelf": the controller STEALs a hero of their
+ * choice from another player, the player and the hero each a Decision, then
+ * once the steal's passives have run the hero whose effect this is moves to
+ * that player's party, if it is still in the controller's.
+ */
+function stealAndSwapSelfStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  if (frame.pc === 0) {
+    const fits = unprotected(state, heroesMatching(defs, state, frame.self, { owner: "other" }), "steal");
+    const hasFit = (id: PlayerId) => fits.some((c) => c.owner === id);
+    const from = playerRef(defs, state, frame, "from", { choose: "other" }, "Choose a player to steal a hero from", events, hasFit);
+    if (from === undefined) return;
+    const picked = pickHero(defs, state, frame, "hero", frame.self, fits.filter((c) => c.owner === from), "Choose a hero to steal", events);
+    if (picked === undefined) return;
+    if (picked === null) {
+      state.stack.pop();
+      return;
+    }
+    // The move waits on this frame while the steal's passives run above it.
+    frame.pc = 1;
+    stealHero(defs, state, frame.self, picked.owner, picked.hero, events);
+    return;
+  }
+  state.stack.pop();
+  const to = frame.bindings.from!;
+  if (playerState(state, frame.self).party.some((h) => h.instanceId === frame.source)) moveHero(defs, state, frame.self, to, frame.source, events);
 }
 
 /** The hero "destroyKeepItem" destroys: another player's, chosen by `self`. */
@@ -1016,6 +1092,36 @@ function eachOtherDiscardsTakeOneStep(defs: CardIndex, state: GameState, frame: 
   state.discardPile = state.discardPile.filter((c) => c !== card);
   playerState(state, frame.self).hand.push(card);
   events.push({ type: "CARD_SEARCHED", player: frame.self, from: "discardPile", card: { id: card, def: state.cards[card]! } });
+}
+
+/**
+ * The custom handler "eachOtherGivesCard": each other player with cards, in
+ * turn order after `self`, picks a card from their hand as a Decision and
+ * gives it to `self`. A player with no cards is skipped.
+ */
+function eachOtherGivesCardStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  frame.players ??= fromPlayer(state, frame.self).slice(1);
+  const next = frame.players[frame.pc];
+  if (next === undefined) {
+    state.stack.pop();
+    return;
+  }
+  const hand = playerState(state, next).hand;
+  if (hand.length > 0) {
+    const key = `give${frame.pc}`;
+    if (!(key in frame.bindings)) {
+      const prompt = `${sourceName(defs, state, frame)}: choose a card to give`;
+      ask(defs, state, frame, key, { player: next, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: hand }), discard: false }, events);
+      return;
+    }
+    const card = frame.bindings[key];
+    if (card != null && hand.includes(card)) {
+      hand.splice(hand.indexOf(card), 1);
+      playerState(state, frame.self).hand.push(card);
+      events.push({ type: "CARD_PULLED", player: frame.self, from: next, card: { id: card, def: state.cards[card]! } });
+    }
+  }
+  frame.pc++;
 }
 
 /**

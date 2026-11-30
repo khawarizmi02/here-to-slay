@@ -65,9 +65,14 @@ export function playChallenge(defs: CardIndex, state: GameState, player: PlayerI
   pushTriggers(defs, state, window.player, "onChallenged", { action: play.action, by: player });
 }
 
-/** Opens a Challenge Window on `play`, unless `maxChallengesPerPlay` allows no more Challenges. */
+/**
+ * Opens a Challenge Window on `play`, unless `maxChallengesPerPlay` allows
+ * no more Challenges or its player's cards can't be challenged this turn
+ * (`cannotBeChallenged`).
+ */
 export function pushChallengeWindow(state: GameState, play: CardPlayFrame, events: GameEvent[]): void {
   if (play.challenges >= state.config.maxChallengesPerPlay) return;
+  if (playerState(state, play.player).unchallengeable) return;
   state.stack.push({ kind: "challengeWindow", player: play.player, card: play.card, passed: [] });
   events.push({ type: "CHALLENGE_WINDOW_OPENED", player: play.player, card: view(state, play.card) });
 }
