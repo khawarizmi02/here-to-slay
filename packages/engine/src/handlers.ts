@@ -1,5 +1,5 @@
 import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
-import type { CardIndex, EffectFrame, GameEvent, GameState } from "./types.js";
+import type { CardIndex, EffectFrame, GameEvent, GameState, ProtectAgainst } from "./types.js";
 
 /*
  * Passive handlers (TECHNICAL_DESIGN.md §5.4): what a passive runs when the
@@ -78,6 +78,7 @@ export function checkHandlers(defs: readonly CardDef[]): void {
  */
 const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unknown>, path: string) => string[]>> = {
   pullAgainIfType: (params, path) => cardTypeProblems(params, path),
+  pullPlayIfType: (params, path) => cardTypeProblems(params, path),
   drawRevealThen: (params, path) => [
     ...(Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`]),
     ...cardTypeProblems(params, path),
@@ -88,6 +89,8 @@ const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unk
   discardUpToThenDestroyEach: (params, path) =>
     Number.isInteger(params.max) && (params.max as number) > 0 ? [] : [`field "${path}.params.max": must be a whole number above 0`],
   pullThenVictimMayDraw: (params, path) =>
+    Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`],
+  pullThenDiscardOneOfThem: (params, path) =>
     Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`],
   lookTopTakeOne: (params, path) =>
     Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`],
@@ -108,7 +111,16 @@ const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unk
       ? []
       : [`field "${path}.params.then": must be one of ${EACH_OTHER_WITH_CLASS_THEN.map((t) => `"${t}"`).join(", ")}`]),
   ],
+  protectParty: (params, path) => [
+    ...((PROTECT_AGAINST as readonly unknown[]).includes(params.against)
+      ? []
+      : [`field "${path}.params.against": must be one of ${PROTECT_AGAINST.map((a) => `"${a}"`).join(", ")}`]),
+    ...(params.until === undefined || params.until === "nextTurn" ? [] : [`field "${path}.params.until": must be "nextTurn"`]),
+  ],
 };
+
+/** What `protectParty` can keep a party's heroes safe from, by its `params.against`. */
+const PROTECT_AGAINST: readonly ProtectAgainst[] = ["steal", "destroy"];
 
 /** What `eachOtherWithClass` does to each player it affects, by its `params.then`. */
 const EACH_OTHER_WITH_CLASS_THEN = ["discard", "pull"] as const;

@@ -2,7 +2,7 @@ import type { HeroFilter } from "@here-to-slay/cards";
 import { playerState } from "./players.js";
 import { heroClass } from "./selectors.js";
 import { pushTriggers } from "./stack.js";
-import type { CardIndex, CardInstanceId, CardView, GameEvent, GameState, HeroInPlay, PlayerId } from "./types.js";
+import type { CardIndex, CardInstanceId, CardView, GameEvent, GameState, HeroInPlay, PlayerId, ProtectAgainst } from "./types.js";
 
 /** A hero in someone's party. */
 export interface OwnedHero {
@@ -24,6 +24,11 @@ export function heroesMatching(defs: CardIndex, state: GameState, me: PlayerId, 
       .filter((h) => filter.class === undefined || heroClass(defs, state, h.instanceId) === filter.class)
       .map((h) => ({ owner, hero: h.instanceId }));
   });
+}
+
+/** `heroes` without those whose party is protected from `against` (`protectParty`, §5.5): they can't be targeted, and effects skip them. */
+export function unprotected(state: GameState, heroes: OwnedHero[], against: ProtectAgainst): OwnedHero[] {
+  return heroes.filter((h) => !playerState(state, h.owner).protectedFrom.includes(against));
 }
 
 /**

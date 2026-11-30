@@ -1,7 +1,7 @@
 import { CardLoadError, type Effect, type HeroFilter, type PlayerRef } from "@here-to-slay/cards";
 import { createRoomEngine, type GameEvent, type GameState } from "../src/index.js";
 import { describe, expect, it } from "vitest";
-import { act, answer, awaiting, decision, defsWith, dice, engineWith, equip, give, hand, inParty, leader, party, passAll, passWindow, rollHero, start } from "./scenario.js";
+import { act, answer, awaiting, decision, defsWith, dice, engineWith, equip, give, hand, inParty, leader, party, passAll, passWindow, roll, rollHero, start } from "./scenario.js";
 
 const steal = (target: Partial<HeroFilter> = {}, from: PlayerRef = { choose: "otherWithHeroes" }): Effect => ({
   op: "steal",
@@ -1118,5 +1118,318 @@ describe("custom handler destroyKeepItem", () => {
     const r = rollHero(e, start(e), "plunder");
     expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
     expect(r.state.pendingDecision).toBeNull();
+  });
+});
+
+describe("custom handler lookAtHandTakeOne", () => {
+  const peek: Effect = { op: "custom", handler: "lookAtHandTakeOne" };
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("the controller picks a player, sees their hand, and takes the card they choose from it", () => {
+    const e = engineWith({ peek });
+    const state = handOf(handOf(start(e), "p2", "hero_bard#0", "challenge#0"), "p3", "hero_fighter#0");
+    let r = rollHero(e, state, "peek");
+    let s = r.state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    r = answer(e, s, "p2");
+    s = r.state;
+    const cards = [
+      { id: "hero_bard#0", def: "hero_bard" },
+      { id: "challenge#0", def: "challenge" },
+    ];
+    expect(r.events).toContainEqual({ type: "HAND_SEEN", player: "p1", target: "p2", cards });
+    // Only the looker and the hand's owner see its cards.
+    expect(e.getPlayerEvents(r.events, "p3")).toContainEqual({ type: "HAND_SEEN", player: "p1", target: "p2" });
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard", discard: false });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "hero_bard#0"]);
+    expect(e.getPlayerView(s, "p3").pendingDecision).toEqual({ player: "p1" });
+    r = answer(e, s, "challenge#0");
+    s = r.state;
+    expect(hand(s, "p1")).toContain("challenge#0");
+    expect(hand(s, "p2")).toEqual(["hero_bard#0"]);
+    expect(r.events).toContainEqual({ type: "CARD_PULLED", player: "p1", from: "p2", card: { id: "challenge#0", def: "challenge" } });
+    expect(e.getPlayerEvents(r.events, "p3")).toContainEqual({ type: "CARD_PULLED", player: "p1", from: "p2" });
+    // The hand is seen once, not again when the card is taken.
+    expect(r.events.filter((ev) => ev.type === "HAND_SEEN")).toHaveLength(0);
+    expect(s.pendingDecision).toBeNull();
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("asks nobody whom when only one other player has cards", () => {
+    const e = engineWith({ peek });
+    const state = handOf(handOf(start(e), "p2"), "p3", "hero_fighter#0", "challenge#1");
+    const s = rollHero(e, state, "peek").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard" });
+    const r = answer(e, s, "hero_fighter#0");
+    expect(hand(r.state, "p1")).toContain("hero_fighter#0");
+    expect(hand(r.state, "p3")).toEqual(["challenge#1"]);
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ peek });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "peek");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});
+
+describe("custom handler pullThenDiscardOneOfThem", () => {
+  const snatch = (params: Record<string, unknown> = { count: 2 }): Effect => ({ op: "custom", handler: "pullThenDiscardOneOfThem", params });
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+  const pulledIds = (events: GameEvent[]) =>
+    events.flatMap((ev) => (ev.type === "CARD_PULLED" && ev.card !== undefined ? [ev.card.id] : []));
+
+  it("pulls params.count cards from the chosen player, then the controller discards one of those cards", () => {
+    const e = engineWith({ snatch: snatch() });
+    const state = handOf(handOf(start(e), "p1", "hero_ranger#0"), "p2", "challenge#0", "challenge#1", "hero_bard#0");
+    let s = rollHero(e, state, "snatch").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    const r = answer(e, s, "p2");
+    s = r.state;
+    expect(r.events.map((ev) => ev.type)).toEqual(["CARD_PULLED", "CARD_PULLED"]);
+    const pulled = pulledIds(r.events);
+    expect(hand(s, "p2")).toHaveLength(1);
+    // Only the cards just pulled may be discarded, not the rest of the hand.
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCardFromHand", discard: true });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual([...pulled].sort());
+
+    const d = answer(e, s, pulled[1]!);
+    expect(d.events.map((ev) => ev.type)).toEqual(["CARD_DISCARDED"]);
+    expect(d.events[0]).toMatchObject({ player: "p1", card: { id: pulled[1] } });
+    expect(hand(d.state, "p1")).toEqual(expect.arrayContaining(["hero_ranger#0", pulled[0]!]));
+    expect(hand(d.state, "p1")).not.toContain(pulled[1]);
+    expect(d.state.discardPile.at(-1)).toBe(pulled[1]);
+    expect(d.state.pendingDecision).toBeNull();
+    expect(d.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("discards the lone card pulled from a short hand without a Decision", () => {
+    const e = engineWith({ snatch: snatch({ count: 3 }) });
+    const state = handOf(start(e), "p2", "challenge#0");
+    const r = answer(e, rollHero(e, state, "snatch").state, "p2");
+    expect(r.events.map((ev) => ev.type)).toEqual(["CARD_PULLED", "CARD_DISCARDED"]);
+    expect(hand(r.state, "p1")).not.toContain("challenge#0");
+    expect(r.state.discardPile.at(-1)).toBe("challenge#0");
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ snatch: snatch() });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "snatch");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("fails as the cards load when params.count isn't a whole number above 0", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ snatch: effect }));
+    expect(load(snatch())).not.toThrow();
+    expect(load(snatch({ count: 1.5 }))).toThrow(/card "hero_snatch": field "effect.params.count": must be a whole number above 0/);
+    expect(load({ op: "custom", handler: "pullThenDiscardOneOfThem" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler pullPlayIfType", () => {
+  const pullPlay = (params: Record<string, unknown> = { cardType: "item" }): Effect => ({ op: "custom", handler: "pullPlayIfType", params });
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("pulls a card from the chosen player; if it is of the named type, the controller may play it for free, open to a Challenge", () => {
+    const e = engineWith({ grab: pullPlay() });
+    const state = handOf(handOf(start(e), "p2", "item_plain#0"), "p3", "challenge#0");
+    let s = rollHero(e, state, "grab").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    const r0 = answer(e, s, "p2");
+    expect(r0.events).toContainEqual(expect.objectContaining({ type: "CARD_PULLED", player: "p1", from: "p2" }));
+    s = r0.state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+
+    // The only hero the item can go on needs no pick.
+    const r = answer(e, s, "accept");
+    expect(r.events).toContainEqual({ type: "CHALLENGE_WINDOW_OPENED", player: "p1", card: { id: "item_plain#0", def: "item_plain" } });
+    s = passAll(e, r.state).state;
+    expect(party(s, "p1").find((h) => h.instanceId === "hero_grab#0")?.equippedItem).toBe("item_plain#0");
+    // 3 AP, 1 spent on the roll and none on the free play.
+    expect(s.actionPoints).toBe(2);
+    expect(s.stack).toEqual([]);
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("declining keeps the pulled card in hand", () => {
+    const e = engineWith({ grab: pullPlay() });
+    const state = handOf(handOf(start(e), "p2", "item_plain#0"), "p3");
+    const r = answer(e, rollHero(e, state, "grab").state, "decline");
+    expect(hand(r.state, "p1")).toContain("item_plain#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("asks nothing when the pulled card isn't of the named type, even if one already in hand is", () => {
+    const e = engineWith({ grab: pullPlay() });
+    const state = give(handOf(handOf(start(e), "p2", "challenge#0"), "p3"), "p1", "item_plain#1");
+    const r = rollHero(e, state, "grab");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "CARD_PULLED"]);
+    expect(hand(r.state, "p1")).toEqual(expect.arrayContaining(["challenge#0", "item_plain#1"]));
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("checks the type the card names in its params", () => {
+    const e = engineWith({ grab: pullPlay({ cardType: "hero" }) });
+    const state = handOf(handOf(start(e), "p2", "hero_bard#0"), "p3");
+    let s = rollHero(e, state, "grab").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    s = passAll(e, answer(e, s, "accept").state).state;
+    expect(party(s, "p1").map((h) => h.instanceId)).toContain("hero_bard#0");
+    expect(s.actionPoints).toBe(2);
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ grab: pullPlay() });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "grab");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("fails as the cards load when params.cardType isn't a card type", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ grab: effect }));
+    expect(load(pullPlay())).not.toThrow();
+    expect(load(pullPlay({ cardType: "items" }))).toThrow(/card "hero_grab": field "effect.params.cardType": must be one of/);
+    expect(load({ op: "custom", handler: "pullPlayIfType" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler protectParty", () => {
+  const protect = (against: unknown, until: unknown = "nextTurn"): Effect => ({ op: "custom", handler: "protectParty", params: { against, until } });
+  type E = ReturnType<typeof engineWith>;
+  /** `player` rolls their hero `hero_<name>#0` with a 7, put in their party first; it must be their turn. */
+  const rollFor = (e: E, state: GameState, player: string, name: string) =>
+    roll(e, dice(inParty(state, player, `hero_${name}#0`), 4, 3), { type: "ROLL_HERO_EFFECT", player, hero: `hero_${name}#0` });
+  const endTurn = (e: E, state: GameState) => act(e, state, { type: "END_TURN", player: state.activePlayer }).state;
+
+  it("against steal: until the controller's next turn, no hero in their party can be stolen, but they can still be destroyed", () => {
+    const e = engineWith({ guard: protect("steal"), snatch: steal(), smash: destroy() });
+    const r = rollHero(e, inParty(inParty(start(e), "p1", "hero_bard#0"), "p3", "hero_fighter#0"), "guard");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+    let s = endTurn(e, r.state);
+    expect(s.activePlayer).toBe("p2");
+
+    // p3 is the only player with a hero to steal, so nobody is asked.
+    const stolen = rollFor(e, s, "p2", "snatch");
+    expect(stolen.events.at(-1)).toMatchObject({ type: "HERO_STOLEN", player: "p2", from: "p3", hero: { id: "hero_fighter#0" } });
+    s = stolen.state;
+    expect(party(s, "p1").map((h) => h.instanceId)).toEqual(["hero_bard#0", "hero_guard#0"]);
+
+    s = rollFor(e, s, "p2", "smash").state;
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_guard#0"]);
+  });
+
+  it("does nothing when every hero that could be stolen is protected", () => {
+    const e = engineWith({ guard: protect("steal"), snatch: steal() });
+    let s = endTurn(e, rollHero(e, start(e), "guard").state);
+    const r = rollFor(e, s, "p2", "snatch");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    s = r.state;
+    expect(s.pendingDecision).toBeNull();
+    expect(party(s, "p1").map((h) => h.instanceId)).toEqual(["hero_guard#0"]);
+  });
+
+  it("against destroy: any destroy skips the controller's heroes, their own included, until their next turn starts", () => {
+    const e = engineWith({ ward: protect("destroy"), smash: destroy({ owner: "any" }) });
+    let s = inParty(inParty(start(e), "p1", "hero_bard#0"), "p2", "hero_fighter#0", "hero_ranger#0");
+    s = rollHero(e, s, "ward").state;
+    s = rollHero(e, s, "smash").state;
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_fighter#0", "hero_ranger#0"]);
+    s = answer(e, s, "hero_fighter#0").state;
+
+    s = endTurn(e, endTurn(e, endTurn(e, s)));
+    expect(s.activePlayer).toBe("p1");
+    s = rollHero(e, s, "smash").state;
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_ranger#0", "hero_smash#0", "hero_ward#0"]);
+  });
+
+  it("covers heroes that join the party after it runs, and a destroy whose owner picks", () => {
+    const e = engineWith({ ward: protect("destroy"), smash: destroy({ chosenBy: "owner" }) });
+    let s = inParty(start(e), "p3", "hero_fighter#0");
+    s = inParty(rollHero(e, s, "ward").state, "p1", "hero_bard#0");
+    s = endTurn(e, s);
+    s = inParty(s, "p3", "hero_ranger#0");
+    s = rollFor(e, s, "p2", "smash").state;
+    // Only p3 has a hero that can be destroyed, so nobody picks whose; p3 picks which.
+    expect(decision(s)).toMatchObject({ player: "p3", kind: "chooseHero" });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_fighter#0", "hero_ranger#0"]);
+  });
+
+  it("fails as the cards load when params.against or params.until is one it can't run with", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ guard: effect }));
+    expect(load(protect("steal"))).not.toThrow();
+    expect(load(protect("destroy"))).not.toThrow();
+    expect(load(protect("sacrifice"))).toThrow(/card "hero_guard": field "effect.params.against": must be one of "steal", "destroy"/);
+    expect(load(protect("steal", "endOfTurn"))).toThrow(/card "hero_guard": field "effect.params.until": must be "nextTurn"/);
+    expect(load({ op: "custom", handler: "protectParty" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler returnCursedItem", () => {
+  const lift: Effect = { op: "custom", handler: "returnCursedItem" };
+  const curses = ["a", "b", "c"].map((x) => ({ id: `cursed_${x}`, type: "cursedItem", name: `Curse ${x}`, text: "", copies: 1 }));
+
+  it("the controller picks a Cursed Item on a hero in their own party, which goes to their hand", () => {
+    const e = engineWith({ lift }, 0, curses);
+    let s = inParty(inParty(start(e), "p1", "hero_bard#0", "hero_fighter#0", "hero_ranger#0"), "p2", "hero_thief#0");
+    s = equip(equip(s, "hero_bard#0", "cursed_a#0"), "hero_fighter#0", "cursed_b#0");
+    s = equip(equip(s, "hero_ranger#0", "item_plain#0"), "hero_thief#0", "cursed_c#0");
+    s = rollHero(e, s, "lift").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["cursed_a#0", "cursed_b#0"]);
+
+    const r = answer(e, s, "cursed_b#0");
+    expect(r.events).toEqual([
+      { type: "ITEM_RETURNED", player: "p1", hero: { id: "hero_fighter#0", def: "hero_fighter" }, item: { id: "cursed_b#0", def: "cursed_b" } },
+    ]);
+    expect(hand(r.state, "p1")).toContain("cursed_b#0");
+    expect(party(r.state, "p1").map((h) => h.equippedItem)).toEqual(["cursed_a#0", null, "item_plain#0", null]);
+    expect(party(r.state, "p2")[0]!.equippedItem).toBe("cursed_c#0");
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("with one Cursed Item in the party, returns it without asking", () => {
+    const e = engineWith({ lift }, 0, curses);
+    const s = equip(inParty(start(e), "p1", "hero_bard#0"), "hero_bard#0", "cursed_a#0");
+    const r = rollHero(e, s, "lift");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.events.at(-1)).toMatchObject({ type: "ITEM_RETURNED", player: "p1", item: { id: "cursed_a#0" } });
+    expect(hand(r.state, "p1")).toContain("cursed_a#0");
+    expect(party(r.state, "p1")[0]!.equippedItem).toBeNull();
+  });
+
+  it("does nothing when no hero in the controller's party has a Cursed Item, even if another player's does", () => {
+    const e = engineWith({ lift }, 0, curses);
+    let s = inParty(inParty(start(e), "p1", "hero_bard#0"), "p2", "hero_thief#0");
+    s = equip(equip(s, "hero_bard#0", "item_plain#0"), "hero_thief#0", "cursed_a#0");
+    const r = rollHero(e, s, "lift");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p1")[0]!.equippedItem).toBe("item_plain#0");
+    expect(party(r.state, "p2")[0]!.equippedItem).toBe("cursed_a#0");
   });
 });
