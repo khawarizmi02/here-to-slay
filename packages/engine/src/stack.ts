@@ -330,6 +330,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
     case "custom":
       if (effect.handler === "rollHero") return rollHeroStep(defs, state, frame, events);
       if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
+      if (effect.handler === "stealThenPullSamePlayer") return stealThenPullSamePlayerStep(defs, state, frame, events);
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
       if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
@@ -524,6 +525,33 @@ function pullAgainIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFra
   const card = pullOne(state, frame.self, from!, events);
   if (frame.pc === 0) frame.bindings.firstPulled = card;
   frame.pc++;
+}
+
+/**
+ * The custom handler "stealThenPullSamePlayer": the controller picks another
+ * player with a hero or a card as a Decision, STEALs a hero of their choice
+ * from that player's party, then pulls a card at random from that same
+ * player's hand. A step with nothing to take is skipped.
+ */
+function stealThenPullSamePlayerStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const stealable = (id: PlayerId) => heroesMatching(defs, state, frame.self, { owner: "other" }).filter((c) => c.owner === id);
+  const hasSomething = (id: PlayerId) => stealable(id).length > 0 || playerState(state, id).hand.length > 0;
+  const from = playerRef(defs, state, frame, "from", { choose: "other" }, "Choose a player to steal a hero and pull a card from", events, hasSomething);
+  if (from === undefined) return;
+  if (from === null) {
+    state.stack.pop();
+    return;
+  }
+  if (frame.pc === 0) {
+    const picked = pickHero(defs, state, frame, "hero", frame.self, stealable(from), "Choose a hero to steal", events);
+    if (picked === undefined) return;
+    // The pull waits on this frame while the steal's passives run above it.
+    frame.pc = 1;
+    if (picked !== null) stealHero(defs, state, frame.self, from, picked.hero, events);
+    return;
+  }
+  state.stack.pop();
+  if (playerState(state, from).hand.length > 0) pullOne(state, frame.self, from, events);
 }
 
 /**

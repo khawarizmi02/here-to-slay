@@ -412,6 +412,59 @@ describe("custom handler pullAgainIfType", () => {
   });
 });
 
+describe("custom handler stealThenPullSamePlayer", () => {
+  const rob: Effect = { op: "custom", handler: "stealThenPullSamePlayer" };
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("the controller picks a player, steals a hero of their choice from them, then pulls a card from that same player", () => {
+    const e = engineWith({ rob });
+    const state = handOf(handOf(inParty(inParty(start(e), "p2", "hero_bard#0", "hero_fighter#0"), "p3", "hero_ranger#0"), "p2", "challenge#0"), "p3", "challenge#1");
+    let s = rollHero(e, state, "rob").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    s = answer(e, s, "p2").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_fighter#0"]);
+    const r = answer(e, s, "hero_fighter#0");
+    expect(r.events.map((ev) => ev.type)).toEqual(["HERO_STOLEN", "CARD_PULLED"]);
+    expect(r.events[1]).toMatchObject({ player: "p1", from: "p2", card: { id: "challenge#0" } });
+    expect(party(r.state, "p1").map((h) => h.instanceId)).toEqual(["hero_rob#0", "hero_fighter#0"]);
+    expect(hand(r.state, "p1")).toContain("challenge#0");
+    expect(hand(r.state, "p3")).toEqual(["challenge#1"]);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("does what it can: only steals from a player with no cards, only pulls from a player with no heroes", () => {
+    const e = engineWith({ rob });
+    // p2 has a hero and no cards; p3 has cards and no hero.
+    const state = handOf(handOf(inParty(start(e), "p2", "hero_bard#0"), "p2"), "p3", "challenge#1");
+    let s = rollHero(e, state, "rob").state;
+    expect(decision(s).options).toEqual([{ id: "p2" }, { id: "p3" }]);
+    const stole = answer(e, s, "p2");
+    expect(stole.events.map((ev) => ev.type)).toEqual(["HERO_STOLEN"]);
+
+    s = rollHero(e, state, "rob").state;
+    const pulled = answer(e, s, "p3");
+    expect(pulled.events.map((ev) => ev.type)).toEqual(["CARD_PULLED"]);
+    expect(pulled.events[0]).toMatchObject({ player: "p1", from: "p3" });
+    expect(party(pulled.state, "p2").map((h) => h.instanceId)).toEqual(["hero_bard#0"]);
+  });
+
+  it("does nothing when no other player has a hero or a card", () => {
+    const e = engineWith({ rob });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "rob");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});
+
 describe("custom handler eachOtherDiscardsTakeOne", () => {
   const gather: Effect = { op: "custom", handler: "eachOtherDiscardsTakeOne" };
   /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
