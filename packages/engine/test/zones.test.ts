@@ -1179,3 +1179,65 @@ describe("custom handler lookAtHandTakeOne", () => {
     expect(r.state.pendingDecision).toBeNull();
   });
 });
+
+describe("custom handler pullThenDiscardOneOfThem", () => {
+  const snatch = (params: Record<string, unknown> = { count: 2 }): Effect => ({ op: "custom", handler: "pullThenDiscardOneOfThem", params });
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+  const pulledIds = (events: GameEvent[]) =>
+    events.flatMap((ev) => (ev.type === "CARD_PULLED" && ev.card !== undefined ? [ev.card.id] : []));
+
+  it("pulls params.count cards from the chosen player, then the controller discards one of those cards", () => {
+    const e = engineWith({ snatch: snatch() });
+    const state = handOf(handOf(start(e), "p1", "hero_ranger#0"), "p2", "challenge#0", "challenge#1", "hero_bard#0");
+    let s = rollHero(e, state, "snatch").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    const r = answer(e, s, "p2");
+    s = r.state;
+    expect(r.events.map((ev) => ev.type)).toEqual(["CARD_PULLED", "CARD_PULLED"]);
+    const pulled = pulledIds(r.events);
+    expect(hand(s, "p2")).toHaveLength(1);
+    // Only the cards just pulled may be discarded, not the rest of the hand.
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCardFromHand", discard: true });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual([...pulled].sort());
+
+    const d = answer(e, s, pulled[1]!);
+    expect(d.events.map((ev) => ev.type)).toEqual(["CARD_DISCARDED"]);
+    expect(d.events[0]).toMatchObject({ player: "p1", card: { id: pulled[1] } });
+    expect(hand(d.state, "p1")).toEqual(expect.arrayContaining(["hero_ranger#0", pulled[0]!]));
+    expect(hand(d.state, "p1")).not.toContain(pulled[1]);
+    expect(d.state.discardPile.at(-1)).toBe(pulled[1]);
+    expect(d.state.pendingDecision).toBeNull();
+    expect(d.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("discards the lone card pulled from a short hand without a Decision", () => {
+    const e = engineWith({ snatch: snatch({ count: 3 }) });
+    const state = handOf(start(e), "p2", "challenge#0");
+    const r = answer(e, rollHero(e, state, "snatch").state, "p2");
+    expect(r.events.map((ev) => ev.type)).toEqual(["CARD_PULLED", "CARD_DISCARDED"]);
+    expect(hand(r.state, "p1")).not.toContain("challenge#0");
+    expect(r.state.discardPile.at(-1)).toBe("challenge#0");
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ snatch: snatch() });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "snatch");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("fails as the cards load when params.count isn't a whole number above 0", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ snatch: effect }));
+    expect(load(snatch())).not.toThrow();
+    expect(load(snatch({ count: 1.5 }))).toThrow(/card "hero_snatch": field "effect.params.count": must be a whole number above 0/);
+    expect(load({ op: "custom", handler: "pullThenDiscardOneOfThem" })).toThrow(CardLoadError);
+  });
+});

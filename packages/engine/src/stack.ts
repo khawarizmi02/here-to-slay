@@ -315,6 +315,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "destroyKeepItem") return destroyStep(defs, state, frame, ANOTHER_PLAYERS_HERO, true, events);
       if (effect.handler === "stealThenPullSamePlayer") return stealThenPullSamePlayerStep(defs, state, frame, events);
       if (effect.handler === "pullThenVictimMayDraw") return pullThenVictimMayDrawStep(defs, state, frame, effect.params!.count as number, events);
+      if (effect.handler === "pullThenDiscardOneOfThem") return pullThenDiscardOneOfThemStep(defs, state, frame, effect.params!.count as number, events);
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
       if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
@@ -627,6 +628,43 @@ function pullThenVictimMayDrawStep(defs: CardIndex, state: GameState, frame: Eff
   }
   state.stack.pop();
   if (frame.bindings.draw === ACCEPT) drawCards(defs, state, from, 1, events);
+}
+
+/**
+ * The custom handler "pullThenDiscardOneOfThem": the controller pulls
+ * `count` cards at random from another player's hand, picked as a Decision
+ * among those with cards (all of it, if it has fewer). Then they discard one
+ * of exactly the cards just pulled, picked as a Decision.
+ */
+function pullThenDiscardOneOfThemStep(defs: CardIndex, state: GameState, frame: EffectFrame, count: number, events: GameEvent[]): void {
+  const from = playerRef(defs, state, frame, "from", { choose: "otherWithCards" }, `Choose a player to pull ${cards(count)} from`, events);
+  if (from === undefined) return;
+  if (from === null) {
+    state.stack.pop();
+    return;
+  }
+  // frame.pc counts the cards pulled so far; each is remembered by position, as bindings hold single cards.
+  if (frame.pc < count && playerState(state, from).hand.length > 0) {
+    frame.bindings[`pulled${frame.pc}`] = pullOne(state, frame.self, from, events);
+    frame.pc++;
+    return;
+  }
+  const hand = playerState(state, frame.self).hand;
+  const pulled = Object.entries(frame.bindings)
+    .filter(([key, card]) => key.startsWith("pulled") && card != null && hand.includes(card))
+    .map(([, card]) => card!);
+  if (!("discard" in frame.bindings)) {
+    if (pulled.length === 0) {
+      state.stack.pop();
+      return;
+    }
+    const prompt = `${sourceName(defs, state, frame)}: choose one of the pulled cards to discard`;
+    ask(defs, state, frame, "discard", { player: frame.self, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: pulled }), discard: true }, events);
+    return;
+  }
+  state.stack.pop();
+  const card = frame.bindings.discard;
+  if (card != null && pulled.includes(card)) discardFromHand(state, frame.self, card, events);
 }
 
 /**
