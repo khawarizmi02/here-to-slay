@@ -24,7 +24,12 @@ export interface PlayerState {
   hand: CardInstanceId[];
   party: HeroInPlay[];
   slainMonsters: CardInstanceId[];
+  /** What the heroes in this party can't be hit by until this player's next turn starts (`protectParty`, §5.5). */
+  protectedFrom: ProtectAgainst[];
 }
+
+/** What `protectParty` keeps a party's heroes safe from. */
+export type ProtectAgainst = "steal" | "destroy";
 
 /**
  * §6.3. The only setup step a player sees is the leader draft: the

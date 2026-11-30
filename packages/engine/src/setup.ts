@@ -76,6 +76,7 @@ export function createGame(opts: CreateGameOptions): GameState {
     hand: hands[i]!,
     party: [],
     slainMonsters: [],
+    protectedFrom: [],
   }));
 
   const state: GameState = {

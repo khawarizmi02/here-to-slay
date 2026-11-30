@@ -323,6 +323,7 @@ export interface PlayerState {
   hand: CardInstanceId[];
   party: HeroInPlay[];
   slainMonsters: CardInstanceId[];
+  protectedFrom: ("steal" | "destroy")[]; // until this player's next turn starts (protectParty, §5.5)
 }
 
 export interface GameState {
@@ -505,6 +506,7 @@ Custom handlers the engine knows (`{ op: "custom", handler }`; an unknown handle
 | `drawPlayIfType` | `self` draws `params.count` cards. If any of those still in their hand is of the type `params.cardType` names and can be played, `self` may play one at once for free, as `playFromHand` would (a "you may" Decision, then a Decision for which when there are several, and one for an item's hero); it is open to a Challenge. If they do and `params.thenDraw` is set, they draw that many more once the play has resolved, even if a Challenge stopped it. A bad `count`, `cardType` or `thenDraw` fails as the cards load. |
 | `destroyKeepItem` | `self` DESTROYs a Hero card (another player's, chosen by `self` as a Decision), as `destroy` does, `beforeHeroDestroyed` passives included. If it had an item equipped, the item goes to `self`'s hand instead of the discard pile (`HERO_DESTROYED` sets `itemTo`). Nothing if no other player has a hero. |
 | `drawUntilHandSize` | `self` draws until their hand holds `params.size` cards; nothing happens if it already holds that many or more. With too few cards left to draw (after a reshuffle, if `reshuffleDiscardWhenDeckEmpty`), they draw what there is. No Decision. A `size` that isn't a whole number above 0 fails as the cards load. |
+| `protectParty` | Until the start of `self`'s next turn, the heroes in their party (heroes that join it later included) can't be hit by `params.against`: `steal` or `destroy`. They aren't offered as targets, and effects that would hit them skip them, `self`'s own included. No Decision. An `against` that is neither, or an `until` other than `nextTurn`, fails as the cards load. |
 
 ### 5.6 Placeholder card examples
 

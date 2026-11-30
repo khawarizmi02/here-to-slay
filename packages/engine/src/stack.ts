@@ -5,7 +5,7 @@ import { DESTROY_A_HERO, passiveHandler, REVEAL_THEN } from "./handlers.js";
 import { heroDef, playableHeroes, rollableHeroes, startHeroRoll } from "./heroes.js";
 import { closeModifierWindow, pushModifierWindow } from "./modifiers.js";
 import { monsterAttackOutcome, monsterDef, pushPenalty, slayMonster } from "./monsters.js";
-import { discardHero, heroesMatching, stealHero, type OwnedHero } from "./party.js";
+import { discardHero, heroesMatching, stealHero, unprotected, type OwnedHero } from "./party.js";
 import { cardPlayStep, playableItems, playableMagic, pushCardPlay } from "./plays.js";
 import { actionCost, passiveSourcesAt, rollBonus, type HookContext } from "./passives.js";
 import { fromPlayer, playerState } from "./players.js";
@@ -27,6 +27,7 @@ import {
   type MagicFrame,
   type PendingDecision,
   type PlayerId,
+  type ProtectAgainst,
   type RollFrame,
 } from "./types.js";
 
@@ -292,7 +293,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       return discardStep(defs, state, frame, effect, events);
     case "steal": {
       // Only players with a hero that fits, and never the stealer.
-      const fits = heroesMatching(defs, state, frame.self, effect.target).filter((c) => c.owner !== frame.self);
+      const fits = unprotected(state, heroesMatching(defs, state, frame.self, effect.target), "steal").filter((c) => c.owner !== frame.self);
       const hasFit = (id: PlayerId) => fits.some((c) => c.owner === id);
       const from = playerRef(defs, state, frame, "from", effect.from, "Choose a player to steal a hero from", events, hasFit);
       if (from === undefined) return;
@@ -324,6 +325,14 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "drawPlayIfType") return drawPlayIfTypeStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "pullPlayIfType") return pullPlayIfTypeStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "lookAtHandTakeOne") return lookAtHandTakeOneStep(defs, state, frame, events);
+      if (effect.handler === "protectParty") {
+        // Until `self`'s next turn starts, the heroes in their party can't be hit by `params.against`. No Decision.
+        state.stack.pop();
+        const against = effect.params!.against as ProtectAgainst;
+        const protectedFrom = playerState(state, frame.self).protectedFrom;
+        if (!protectedFrom.includes(against)) protectedFrom.push(against);
+        return;
+      }
       if (effect.handler === "drawUntilHandSize") {
         // `self` draws until their hand holds `params.size` cards; nothing if it already does.
         state.stack.pop();
@@ -551,7 +560,7 @@ function lookAtHandTakeOneStep(defs: CardIndex, state: GameState, frame: EffectF
  * player's hand. A step with nothing to take is skipped.
  */
 function stealThenPullSamePlayerStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
-  const stealable = (id: PlayerId) => heroesMatching(defs, state, frame.self, { owner: "other" }).filter((c) => c.owner === id);
+  const stealable = (id: PlayerId) => unprotected(state, heroesMatching(defs, state, frame.self, { owner: "other" }), "steal").filter((c) => c.owner === id);
   const hasSomething = (id: PlayerId) => stealable(id).length > 0 || playerState(state, id).hand.length > 0;
   const from = playerRef(defs, state, frame, "from", { choose: "other" }, "Choose a player to steal a hero and pull a card from", events, hasSomething);
   if (from === undefined) return;
@@ -582,7 +591,7 @@ const ANOTHER_PLAYERS_HERO: HeroFilter = { owner: "other", chosenBy: "self" };
  * instead of the discard pile.
  */
 function destroyStep(defs: CardIndex, state: GameState, frame: EffectFrame, target: HeroFilter, keepItem: boolean, events: GameEvent[]): void {
-  const candidates = heroesMatching(defs, state, frame.self, target);
+  const candidates = unprotected(state, heroesMatching(defs, state, frame.self, target), "destroy");
   const picked = pickHero(defs, state, frame, "hero", chooserOf(frame, target), candidates, "Choose a hero to destroy", events);
   if (picked === undefined) return;
   if (picked !== null && !("pickedFrom" in frame.bindings)) {

@@ -1,7 +1,7 @@
 import { CardLoadError, type Effect, type HeroFilter, type PlayerRef } from "@here-to-slay/cards";
 import { createRoomEngine, type GameEvent, type GameState } from "../src/index.js";
 import { describe, expect, it } from "vitest";
-import { act, answer, awaiting, decision, defsWith, dice, engineWith, equip, give, hand, inParty, leader, party, passAll, passWindow, rollHero, start } from "./scenario.js";
+import { act, answer, awaiting, decision, defsWith, dice, engineWith, equip, give, hand, inParty, leader, party, passAll, passWindow, roll, rollHero, start } from "./scenario.js";
 
 const steal = (target: Partial<HeroFilter> = {}, from: PlayerRef = { choose: "otherWithHeroes" }): Effect => ({
   op: "steal",
@@ -1314,5 +1314,77 @@ describe("custom handler pullPlayIfType", () => {
     expect(load(pullPlay())).not.toThrow();
     expect(load(pullPlay({ cardType: "items" }))).toThrow(/card "hero_grab": field "effect.params.cardType": must be one of/);
     expect(load({ op: "custom", handler: "pullPlayIfType" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler protectParty", () => {
+  const protect = (against: unknown, until: unknown = "nextTurn"): Effect => ({ op: "custom", handler: "protectParty", params: { against, until } });
+  type E = ReturnType<typeof engineWith>;
+  /** `player` rolls their hero `hero_<name>#0` with a 7, put in their party first; it must be their turn. */
+  const rollFor = (e: E, state: GameState, player: string, name: string) =>
+    roll(e, dice(inParty(state, player, `hero_${name}#0`), 4, 3), { type: "ROLL_HERO_EFFECT", player, hero: `hero_${name}#0` });
+  const endTurn = (e: E, state: GameState) => act(e, state, { type: "END_TURN", player: state.activePlayer }).state;
+
+  it("against steal: until the controller's next turn, no hero in their party can be stolen, but they can still be destroyed", () => {
+    const e = engineWith({ guard: protect("steal"), snatch: steal(), smash: destroy() });
+    const r = rollHero(e, inParty(inParty(start(e), "p1", "hero_bard#0"), "p3", "hero_fighter#0"), "guard");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+    let s = endTurn(e, r.state);
+    expect(s.activePlayer).toBe("p2");
+
+    // p3 is the only player with a hero to steal, so nobody is asked.
+    const stolen = rollFor(e, s, "p2", "snatch");
+    expect(stolen.events.at(-1)).toMatchObject({ type: "HERO_STOLEN", player: "p2", from: "p3", hero: { id: "hero_fighter#0" } });
+    s = stolen.state;
+    expect(party(s, "p1").map((h) => h.instanceId)).toEqual(["hero_bard#0", "hero_guard#0"]);
+
+    s = rollFor(e, s, "p2", "smash").state;
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_guard#0"]);
+  });
+
+  it("does nothing when every hero that could be stolen is protected", () => {
+    const e = engineWith({ guard: protect("steal"), snatch: steal() });
+    let s = endTurn(e, rollHero(e, start(e), "guard").state);
+    const r = rollFor(e, s, "p2", "snatch");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    s = r.state;
+    expect(s.pendingDecision).toBeNull();
+    expect(party(s, "p1").map((h) => h.instanceId)).toEqual(["hero_guard#0"]);
+  });
+
+  it("against destroy: any destroy skips the controller's heroes, their own included, until their next turn starts", () => {
+    const e = engineWith({ ward: protect("destroy"), smash: destroy({ owner: "any" }) });
+    let s = inParty(inParty(start(e), "p1", "hero_bard#0"), "p2", "hero_fighter#0", "hero_ranger#0");
+    s = rollHero(e, s, "ward").state;
+    s = rollHero(e, s, "smash").state;
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_fighter#0", "hero_ranger#0"]);
+    s = answer(e, s, "hero_fighter#0").state;
+
+    s = endTurn(e, endTurn(e, endTurn(e, s)));
+    expect(s.activePlayer).toBe("p1");
+    s = rollHero(e, s, "smash").state;
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_ranger#0", "hero_smash#0", "hero_ward#0"]);
+  });
+
+  it("covers heroes that join the party after it runs, and a destroy whose owner picks", () => {
+    const e = engineWith({ ward: protect("destroy"), smash: destroy({ chosenBy: "owner" }) });
+    let s = inParty(start(e), "p3", "hero_fighter#0");
+    s = inParty(rollHero(e, s, "ward").state, "p1", "hero_bard#0");
+    s = endTurn(e, s);
+    s = inParty(s, "p3", "hero_ranger#0");
+    s = rollFor(e, s, "p2", "smash").state;
+    // Only p3 has a hero that can be destroyed, so nobody picks whose; p3 picks which.
+    expect(decision(s)).toMatchObject({ player: "p3", kind: "chooseHero" });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_fighter#0", "hero_ranger#0"]);
+  });
+
+  it("fails as the cards load when params.against or params.until is one it can't run with", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ guard: effect }));
+    expect(load(protect("steal"))).not.toThrow();
+    expect(load(protect("destroy"))).not.toThrow();
+    expect(load(protect("sacrifice"))).toThrow(/card "hero_guard": field "effect.params.against": must be one of "steal", "destroy"/);
+    expect(load(protect("steal", "endOfTurn"))).toThrow(/card "hero_guard": field "effect.params.until": must be "nextTurn"/);
+    expect(load({ op: "custom", handler: "protectParty" })).toThrow(CardLoadError);
   });
 });
