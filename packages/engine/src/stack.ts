@@ -325,6 +325,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "drawPlayIfType") return drawPlayIfTypeStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "pullPlayIfType") return pullPlayIfTypeStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "lookAtHandTakeOne") return lookAtHandTakeOneStep(defs, state, frame, events);
+      if (effect.handler === "returnCursedItem") return returnCursedItemStep(defs, state, frame, events);
       if (effect.handler === "protectParty") {
         // Until `self`'s next turn starts, the heroes in their party can't be hit by `params.against`. No Decision.
         state.stack.pop();
@@ -551,6 +552,32 @@ function lookAtHandTakeOneStep(defs: CardIndex, state: GameState, frame: EffectF
   theirs.splice(theirs.indexOf(card), 1);
   playerState(state, frame.self).hand.push(card);
   events.push({ type: "CARD_PULLED", player: frame.self, from, card: { id: card, def: state.cards[card]! } });
+}
+
+/**
+ * The custom handler "returnCursedItem": the controller takes a Cursed Item
+ * equipped to a hero in their own party back into their hand, picked as a
+ * Decision when there are several. Nothing if there is none.
+ */
+function returnCursedItemStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const party = playerState(state, frame.self).party;
+  const cursed = party.flatMap((h) => (h.equippedItem !== null && defs.get(state.cards[h.equippedItem]!)?.type === "cursedItem" ? [h.equippedItem] : []));
+  if (!("item" in frame.bindings)) {
+    if (cursed.length === 0) {
+      state.stack.pop();
+      return;
+    }
+    const prompt = `${sourceName(defs, state, frame)}: choose a Cursed Item to return to your hand`;
+    ask(defs, state, frame, "item", { player: frame.self, kind: "chooseCard", prompt, options: decisionOptions(state, { cards: cursed }), discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  const item = frame.bindings.item;
+  const hero = party.find((h) => item != null && h.equippedItem === item);
+  if (hero === undefined || !cursed.includes(item!)) return;
+  hero.equippedItem = null;
+  playerState(state, frame.self).hand.push(item!);
+  events.push({ type: "ITEM_RETURNED", player: frame.self, hero: { id: hero.instanceId, def: state.cards[hero.instanceId]! }, item: { id: item!, def: state.cards[item!]! } });
 }
 
 /**

@@ -1388,3 +1388,48 @@ describe("custom handler protectParty", () => {
     expect(load({ op: "custom", handler: "protectParty" })).toThrow(CardLoadError);
   });
 });
+
+describe("custom handler returnCursedItem", () => {
+  const lift: Effect = { op: "custom", handler: "returnCursedItem" };
+  const curses = ["a", "b", "c"].map((x) => ({ id: `cursed_${x}`, type: "cursedItem", name: `Curse ${x}`, text: "", copies: 1 }));
+
+  it("the controller picks a Cursed Item on a hero in their own party, which goes to their hand", () => {
+    const e = engineWith({ lift }, 0, curses);
+    let s = inParty(inParty(start(e), "p1", "hero_bard#0", "hero_fighter#0", "hero_ranger#0"), "p2", "hero_thief#0");
+    s = equip(equip(s, "hero_bard#0", "cursed_a#0"), "hero_fighter#0", "cursed_b#0");
+    s = equip(equip(s, "hero_ranger#0", "item_plain#0"), "hero_thief#0", "cursed_c#0");
+    s = rollHero(e, s, "lift").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["cursed_a#0", "cursed_b#0"]);
+
+    const r = answer(e, s, "cursed_b#0");
+    expect(r.events).toEqual([
+      { type: "ITEM_RETURNED", player: "p1", hero: { id: "hero_fighter#0", def: "hero_fighter" }, item: { id: "cursed_b#0", def: "cursed_b" } },
+    ]);
+    expect(hand(r.state, "p1")).toContain("cursed_b#0");
+    expect(party(r.state, "p1").map((h) => h.equippedItem)).toEqual(["cursed_a#0", null, "item_plain#0", null]);
+    expect(party(r.state, "p2")[0]!.equippedItem).toBe("cursed_c#0");
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("with one Cursed Item in the party, returns it without asking", () => {
+    const e = engineWith({ lift }, 0, curses);
+    const s = equip(inParty(start(e), "p1", "hero_bard#0"), "hero_bard#0", "cursed_a#0");
+    const r = rollHero(e, s, "lift");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.events.at(-1)).toMatchObject({ type: "ITEM_RETURNED", player: "p1", item: { id: "cursed_a#0" } });
+    expect(hand(r.state, "p1")).toContain("cursed_a#0");
+    expect(party(r.state, "p1")[0]!.equippedItem).toBeNull();
+  });
+
+  it("does nothing when no hero in the controller's party has a Cursed Item, even if another player's does", () => {
+    const e = engineWith({ lift }, 0, curses);
+    let s = inParty(inParty(start(e), "p1", "hero_bard#0"), "p2", "hero_thief#0");
+    s = equip(equip(s, "hero_bard#0", "item_plain#0"), "hero_thief#0", "cursed_a#0");
+    const r = rollHero(e, s, "lift");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p1")[0]!.equippedItem).toBe("item_plain#0");
+    expect(party(r.state, "p2")[0]!.equippedItem).toBe("cursed_a#0");
+  });
+});

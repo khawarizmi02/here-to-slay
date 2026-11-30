@@ -377,6 +377,8 @@ export type GameEvent =
   | { type: "HERO_SACRIFICED"; player: PlayerId; hero: CardView; item: CardView | null }
   /** A stolen hero's item went to the discard pile instead of moving with it (`itemFollowsStolenHero` off). */
   | { type: "ITEM_DISCARDED"; player: PlayerId; item: CardView }
+  /** `player` took `item` off `hero`, in their own party, back into their hand. */
+  | { type: "ITEM_RETURNED"; player: PlayerId; hero: CardView; item: CardView }
   /** `player` took a card from `from`'s hand: at random, or one they chose after looking at it. `card` is present only in their two copies of the event. */
   | { type: "CARD_PULLED"; player: PlayerId; from: PlayerId; card?: CardView }
   /** The dice of a roll landed: `bonus` is from passives, and `total` is before any Modifier. A Modifier Window opens on it. */

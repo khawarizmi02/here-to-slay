@@ -507,6 +507,7 @@ Custom handlers the engine knows (`{ op: "custom", handler }`; an unknown handle
 | `destroyKeepItem` | `self` DESTROYs a Hero card (another player's, chosen by `self` as a Decision), as `destroy` does, `beforeHeroDestroyed` passives included. If it had an item equipped, the item goes to `self`'s hand instead of the discard pile (`HERO_DESTROYED` sets `itemTo`). Nothing if no other player has a hero. |
 | `drawUntilHandSize` | `self` draws until their hand holds `params.size` cards; nothing happens if it already holds that many or more. With too few cards left to draw (after a reshuffle, if `reshuffleDiscardWhenDeckEmpty`), they draw what there is. No Decision. A `size` that isn't a whole number above 0 fails as the cards load. |
 | `protectParty` | Until the start of `self`'s next turn, the heroes in their party (heroes that join it later included) can't be hit by `params.against`: `steal` or `destroy`. They aren't offered as targets, and effects that would hit them skip them, `self`'s own included. No Decision. An `against` that is neither, or an `until` other than `nextTurn`, fails as the cards load. |
+| `returnCursedItem` | `self` takes a Cursed Item equipped to a hero in their own party back into their hand (`ITEM_RETURNED`), picked as a Decision when there are several. Other players' Cursed Items and plain items aren't offered; nothing happens if there is none. |
 
 ### 5.6 Placeholder card examples
 
