@@ -303,26 +303,8 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (picked !== null) stealHero(defs, state, frame.self, picked.owner, picked.hero, events);
       return;
     }
-    case "destroy": {
-      const candidates = heroesMatching(defs, state, frame.self, effect.target);
-      const picked = pickHero(defs, state, frame, "hero", chooserOf(frame, effect.target), candidates, "Choose a hero to destroy", events);
-      if (picked === undefined) return;
-      if (picked !== null && !("pickedFrom" in frame.bindings)) {
-        // Whose party the hero is picked from; the destroyer's beforeHeroDestroyed passives run first, then the owner's.
-        frame.bindings.pickedFrom = picked.owner;
-        const ctx = { target: picked.hero, owner: picked.owner, by: frame.self };
-        if (picked.owner !== frame.self) pushTriggers(defs, state, picked.owner, "beforeHeroDestroyed", ctx);
-        pushTriggers(defs, state, frame.self, "beforeHeroDestroyed", ctx);
-        return;
-      }
-      state.stack.pop();
-      // Only if it is still in the party it was picked from: a passive may have taken it.
-      const owner = frame.bindings.pickedFrom;
-      if (picked !== null && owner !== undefined && owner !== null && playerState(state, owner).party.some((h) => h.instanceId === picked.hero)) {
-        discardHero(defs, state, "HERO_DESTROYED", frame.self, owner, picked.hero, events);
-      }
-      return;
-    }
+    case "destroy":
+      return destroyStep(defs, state, frame, effect.target, false, events);
     case "sacrifice":
       return sacrificeStep(defs, state, frame, effect, events);
     case "pull":
@@ -330,6 +312,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
     case "custom":
       if (effect.handler === "rollHero") return rollHeroStep(defs, state, frame, events);
       if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
+      if (effect.handler === "destroyKeepItem") return destroyStep(defs, state, frame, ANOTHER_PLAYERS_HERO, true, events);
       if (effect.handler === "stealThenPullSamePlayer") return stealThenPullSamePlayerStep(defs, state, frame, events);
       if (effect.handler === "pullThenVictimMayDraw") return pullThenVictimMayDrawStep(defs, state, frame, effect.params!.count as number, events);
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
@@ -553,6 +536,36 @@ function stealThenPullSamePlayerStep(defs: CardIndex, state: GameState, frame: E
   }
   state.stack.pop();
   if (playerState(state, from).hand.length > 0) pullOne(state, frame.self, from, events);
+}
+
+/** The hero "destroyKeepItem" destroys: another player's, chosen by `self`. */
+const ANOTHER_PLAYERS_HERO: HeroFilter = { owner: "other", chosenBy: "self" };
+
+/**
+ * DESTROY a hero that `target` allows. Once it is picked, the destroyer's
+ * beforeHeroDestroyed passives run, then its owner's; the hero is destroyed
+ * only if it is still in the party it was picked from. With `keepItem` (the
+ * custom handler "destroyKeepItem"), its item goes to the destroyer's hand
+ * instead of the discard pile.
+ */
+function destroyStep(defs: CardIndex, state: GameState, frame: EffectFrame, target: HeroFilter, keepItem: boolean, events: GameEvent[]): void {
+  const candidates = heroesMatching(defs, state, frame.self, target);
+  const picked = pickHero(defs, state, frame, "hero", chooserOf(frame, target), candidates, "Choose a hero to destroy", events);
+  if (picked === undefined) return;
+  if (picked !== null && !("pickedFrom" in frame.bindings)) {
+    // Whose party the hero is picked from; the destroyer's beforeHeroDestroyed passives run first, then the owner's.
+    frame.bindings.pickedFrom = picked.owner;
+    const ctx = { target: picked.hero, owner: picked.owner, by: frame.self };
+    if (picked.owner !== frame.self) pushTriggers(defs, state, picked.owner, "beforeHeroDestroyed", ctx);
+    pushTriggers(defs, state, frame.self, "beforeHeroDestroyed", ctx);
+    return;
+  }
+  state.stack.pop();
+  // Only if it is still in the party it was picked from: a passive may have taken it.
+  const owner = frame.bindings.pickedFrom;
+  if (picked !== null && owner !== undefined && owner !== null && playerState(state, owner).party.some((h) => h.instanceId === picked.hero)) {
+    discardHero(defs, state, "HERO_DESTROYED", frame.self, owner, picked.hero, events, keepItem ? frame.self : undefined);
+  }
 }
 
 /** What the player pulled from by "pullThenVictimMayDraw" may do. */

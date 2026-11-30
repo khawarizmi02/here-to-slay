@@ -1072,3 +1072,51 @@ describe("custom handler drawUntilHandSize", () => {
     expect(load({ op: "custom", handler: "drawUntilHandSize" })).toThrow(CardLoadError);
   });
 });
+
+describe("custom handler destroyKeepItem", () => {
+  const plunder: Effect = { op: "custom", handler: "destroyKeepItem" };
+
+  it("destroys another player's hero, chosen by the controller; its item goes to the controller's hand", () => {
+    const e = engineWith({ plunder });
+    const state = equip(inParty(inParty(start(e), "p2", "hero_bard#0"), "p3", "hero_fighter#0"), "hero_fighter#0", "item_plain#0");
+    const s = rollHero(e, state, "plunder").state;
+    const d = decision(s);
+    expect(d).toMatchObject({ player: "p1", kind: "chooseHero", prompt: "Choose a hero to destroy", discard: false });
+    expect(d.options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_fighter#0"]);
+
+    const before = s.discardPile.length;
+    const r = answer(e, s, "hero_fighter#0");
+    expect(r.events).toEqual([
+      {
+        type: "HERO_DESTROYED",
+        player: "p1",
+        owner: "p3",
+        hero: { id: "hero_fighter#0", def: "hero_fighter" },
+        item: { id: "item_plain#0", def: "item_plain" },
+        itemTo: "p1",
+      },
+    ]);
+    expect(party(r.state, "p3")).toEqual([]);
+    expect(r.state.discardPile.slice(before)).toEqual(["hero_fighter#0"]);
+    expect(hand(r.state, "p1")).toContain("item_plain#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("destroys a hero with no item like a plain destroy", () => {
+    const e = engineWith({ plunder });
+    const state = inParty(start(e), "p2", "hero_bard#0");
+    const handBefore = hand(state, "p1").length;
+    const r = rollHero(e, state, "plunder");
+    expect(r.events.at(-1)).toEqual({ type: "HERO_DESTROYED", player: "p1", owner: "p2", hero: { id: "hero_bard#0", def: "hero_bard" }, item: null });
+    expect(r.state.discardPile.at(-1)).toBe("hero_bard#0");
+    expect(hand(r.state, "p1")).toHaveLength(handBefore);
+  });
+
+  it("does nothing when no other player has a hero", () => {
+    const e = engineWith({ plunder });
+    const r = rollHero(e, start(e), "plunder");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});

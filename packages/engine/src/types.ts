@@ -366,8 +366,8 @@ export type GameEvent =
   | { type: "MAGIC_DISCARDED"; player: PlayerId; card: CardView }
   /** `player` took `hero` from `from`'s party into their own; `item` is the item that came with it. */
   | { type: "HERO_STOLEN"; player: PlayerId; from: PlayerId; hero: CardView; item: CardView | null }
-  /** `player` destroyed `owner`'s hero: it and its `item` went to the discard pile. */
-  | { type: "HERO_DESTROYED"; player: PlayerId; owner: PlayerId; hero: CardView; item: CardView | null }
+  /** `player` destroyed `owner`'s hero: it and its `item` went to the discard pile, or the item to `itemTo`'s hand when that is set. */
+  | { type: "HERO_DESTROYED"; player: PlayerId; owner: PlayerId; hero: CardView; item: CardView | null; itemTo?: PlayerId }
   /** `player` sacrificed their own hero: it and its `item` went to the discard pile. */
   | { type: "HERO_SACRIFICED"; player: PlayerId; hero: CardView; item: CardView | null }
   /** A stolen hero's item went to the discard pile instead of moving with it (`itemFollowsStolenHero` off). */

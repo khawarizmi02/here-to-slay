@@ -50,8 +50,9 @@ export function stealHero(defs: CardIndex, state: GameState, to: PlayerId, from:
 
 /**
  * DESTROY or SACRIFICE (§3.8): `hero` leaves `owner`'s party for the discard
- * pile, and its item goes too, the item on top. `owner`'s onHeroLeaveParty
- * passives run.
+ * pile, and its item goes too, the item on top, unless `itemTo` names the
+ * player whose hand it goes to instead. `owner`'s onHeroLeaveParty passives
+ * run.
  */
 export function discardHero(
   defs: CardIndex,
@@ -61,13 +62,15 @@ export function discardHero(
   owner: PlayerId,
   hero: CardInstanceId,
   events: GameEvent[],
+  itemTo?: PlayerId,
 ): void {
   const ctx = { heroClass: heroClass(defs, state, hero), target: hero, owner, how: how === "HERO_DESTROYED" ? ("destroyed" as const) : ("sacrificed" as const) };
   const gone = removeHero(state, owner, hero);
   state.discardPile.push(hero);
-  if (gone.equippedItem !== null) state.discardPile.push(gone.equippedItem);
+  if (gone.equippedItem !== null) (itemTo === undefined ? state.discardPile : playerState(state, itemTo).hand).push(gone.equippedItem);
   const item = gone.equippedItem === null ? null : view(state, gone.equippedItem);
-  if (how === "HERO_DESTROYED") events.push({ type: how, player: by, owner, hero: view(state, hero), item });
+  const kept = item !== null && itemTo !== undefined ? { itemTo } : {};
+  if (how === "HERO_DESTROYED") events.push({ type: how, player: by, owner, hero: view(state, hero), item, ...kept });
   else events.push({ type: how, player: owner, hero: view(state, hero), item });
   pushTriggers(defs, state, owner, "onHeroLeaveParty", ctx);
 }
