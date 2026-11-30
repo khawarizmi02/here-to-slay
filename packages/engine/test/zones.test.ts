@@ -1,7 +1,7 @@
 import { CardLoadError, type Effect, type HeroFilter, type PlayerRef } from "@here-to-slay/cards";
 import { createRoomEngine, type GameEvent, type GameState } from "../src/index.js";
 import { describe, expect, it } from "vitest";
-import { answer, decision, defsWith, engineWith, equip, give, hand, inParty, leader, party, rollHero, start } from "./scenario.js";
+import { act, answer, awaiting, decision, defsWith, dice, engineWith, equip, give, hand, inParty, leader, party, passAll, passWindow, rollHero, start } from "./scenario.js";
 
 const steal = (target: Partial<HeroFilter> = {}, from: PlayerRef = { choose: "otherWithHeroes" }): Effect => ({
   op: "steal",
@@ -785,5 +785,127 @@ describe("custom handler lookTopTakeOne", () => {
     expect(load(lookTake())).not.toThrow();
     expect(load(lookTake({ count: 0 }))).toThrow(/card "hero_scout": field "effect.params.count": must be a whole number above 0/);
     expect(load({ op: "custom", handler: "lookTopTakeOne" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler drawPlayIfType", () => {
+  const drawPlay = (params: Record<string, unknown> = { count: 2, cardType: "item" }): Effect => ({ op: "custom", handler: "drawPlayIfType", params });
+  const MAGIC = { id: "magic_plain", type: "magic", name: "Plain magic", text: "", copies: 1, effect: { op: "draw", who: "self", amount: 1 } };
+  const withEffect = (params?: Record<string, unknown>) => engineWith({ quick: drawPlay(params) }, 0, [MAGIC]);
+  /** The main deck starts with `cards`, taken from wherever they are. */
+  const deckTop = (state: GameState, ...cards: string[]) => {
+    for (const p of state.players) p.hand = p.hand.filter((c) => !cards.includes(c));
+    state.discardPile = state.discardPile.filter((c) => !cards.includes(c));
+    state.mainDeck = [...cards, ...state.mainDeck.filter((c) => !cards.includes(c))];
+    return state;
+  };
+  const drawn = (events: GameEvent[]) => events.filter((ev) => ev.type === "CARD_DRAWN");
+
+  it("draws, then the controller may play a drawn card of the named type for free, open to a Challenge", () => {
+    const e = withEffect();
+    const state = deckTop(start(e), "hero_bard#0", "item_plain#0");
+    const r0 = rollHero(e, state, "quick");
+    expect(drawn(r0.events)).toHaveLength(2);
+    let s = r0.state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+
+    // The only drawn item, and the only hero it can go on, need no pick.
+    const r = answer(e, s, "accept");
+    expect(r.events).toContainEqual({ type: "CHALLENGE_WINDOW_OPENED", player: "p1", card: { id: "item_plain#0", def: "item_plain" } });
+    s = passAll(e, r.state).state;
+    expect(party(s, "p1").find((h) => h.instanceId === "hero_quick#0")?.equippedItem).toBe("item_plain#0");
+    expect(hand(s, "p1")).toContain("hero_bard#0");
+    // 3 AP, 1 spent on the roll and none on the free play.
+    expect(s.actionPoints).toBe(2);
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("declining plays nothing and keeps the card in hand", () => {
+    const e = withEffect();
+    const state = deckTop(start(e), "hero_bard#0", "item_plain#0");
+    const r = answer(e, rollHero(e, state, "quick").state, "decline");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(hand(r.state, "p1")).toContain("item_plain#0");
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("with several drawn cards of the type, the controller picks which, then the hero an item goes on", () => {
+    const e = withEffect();
+    const state = inParty(deckTop(start(e), "item_plain#0", "item_plain#1"), "p1", "hero_bard#0");
+    let s = answer(e, rollHero(e, state, "quick").state, "accept").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCardFromHand", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["item_plain#0", "item_plain#1"]);
+    s = answer(e, s, "item_plain#1").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero" });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_quick#0"]);
+    s = passAll(e, answer(e, s, "hero_bard#0").state).state;
+    expect(party(s, "p1").find((h) => h.instanceId === "hero_bard#0")?.equippedItem).toBe("item_plain#1");
+    expect(hand(s, "p1")).toContain("item_plain#0");
+  });
+
+  it("asks nothing when no drawn card is of the type, even if one already in hand is", () => {
+    const e = withEffect();
+    const state = give(deckTop(start(e), "hero_bard#0", "challenge#0"), "p1", "item_plain#0");
+    const r = rollHero(e, state, "quick");
+    expect(drawn(r.events)).toHaveLength(2);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(hand(r.state, "p1")).toContain("item_plain#0");
+  });
+
+  it("asks nothing when the drawn card can't be played, as an item with no hero to go on", () => {
+    const e = withEffect();
+    const state = equip(inParty(deckTop(start(e), "item_plain#0", "challenge#0"), "p1", "hero_quick#0"), "hero_quick#0", "item_plain#1");
+    // Rolled by hand: rollHero would put the hero back in the party without its item.
+    const r = passAll(e, act(e, dice(state, 4, 3), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_quick#0" }).state);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(hand(r.state, "p1")).toContain("item_plain#0");
+  });
+
+  it("with params.thenDraw, draws that many more once the played card resolves", () => {
+    const e = withEffect({ count: 1, cardType: "magic", thenDraw: 1 });
+    const state = deckTop(start(e), "magic_plain#0", "challenge#0", "hero_bard#0");
+    const asked = rollHero(e, state, "quick");
+    expect(drawn(asked.events)).toHaveLength(1);
+    const r = passAll(e, answer(e, asked.state, "accept").state);
+    expect(r.events.filter((ev) => ev.type === "MAGIC_PLAYED" || ev.type === "CARD_DRAWN").map((ev) => ev.type)).toEqual([
+      "MAGIC_PLAYED",
+      "CARD_DRAWN",
+      "CARD_DRAWN",
+    ]);
+    expect(hand(r.state, "p1")).toEqual(expect.arrayContaining(["challenge#0", "hero_bard#0"]));
+    expect(r.state.discardPile).toContain("magic_plain#0");
+  });
+
+  it("with params.thenDraw, declining draws nothing more", () => {
+    const e = withEffect({ count: 1, cardType: "magic", thenDraw: 1 });
+    const state = deckTop(start(e), "magic_plain#0", "challenge#0");
+    const r = answer(e, rollHero(e, state, "quick").state, "decline");
+    expect(drawn(r.events)).toHaveLength(0);
+    expect(hand(r.state, "p1")).toContain("magic_plain#0");
+    expect(hand(r.state, "p1")).not.toContain("challenge#0");
+  });
+
+  it("with params.thenDraw, still draws when a Challenge stops the played card", () => {
+    const e = withEffect({ count: 1, cardType: "magic", thenDraw: 1 });
+    const state = give(deckTop(start(e), "magic_plain#0", "hero_bard#0"), "p2", "challenge#0");
+    const rolled = act(e, dice(inParty(state, "p1", "hero_quick#0"), 4, 3), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_quick#0" });
+    const asked = passWindow(e, rolled.state).state;
+    const played = answer(e, asked, "accept").state;
+    expect(awaiting(e, played)).toEqual(["p2", "p3"]);
+    const challenged = act(e, dice(played, 6, 6, 1, 1), { type: "PLAY_CHALLENGE", player: "p2", card: "challenge#0" }).state;
+    const r = passAll(e, challenged);
+    expect(r.events).toContainEqual(expect.objectContaining({ type: "CHALLENGE_RESOLVED", succeeded: true }));
+    expect(r.events.map((ev) => ev.type)).not.toContain("MAGIC_PLAYED");
+    expect(hand(r.state, "p1")).toContain("hero_bard#0");
+  });
+
+  it("fails as the cards load when its params can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ quick: effect }));
+    expect(load(drawPlay())).not.toThrow();
+    expect(load(drawPlay({ count: 1, cardType: "magic", thenDraw: 1 }))).not.toThrow();
+    expect(load(drawPlay({ count: 0, cardType: "item" }))).toThrow(/card "hero_quick": field "effect.params.count": must be a whole number above 0/);
+    expect(load(drawPlay({ count: 1, cardType: "items" }))).toThrow(/card "hero_quick": field "effect.params.cardType"/);
+    expect(load(drawPlay({ count: 1, cardType: "item", thenDraw: 0 }))).toThrow(/card "hero_quick": field "effect.params.thenDraw": must be a whole number above 0/);
+    expect(load({ op: "custom", handler: "drawPlayIfType" })).toThrow(CardLoadError);
   });
 });

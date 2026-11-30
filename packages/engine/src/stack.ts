@@ -1,5 +1,5 @@
 import { challengeDuelStep, challengeRolled } from "./challenges.js";
-import type { CardFilter, Effect, HeroFilter, PassiveAbility, PlayerFilter, PlayerRef } from "@here-to-slay/cards";
+import type { CardFilter, CardType, Effect, HeroFilter, PassiveAbility, PlayerFilter, PlayerRef } from "@here-to-slay/cards";
 import { decisionOptions, openDecision, type DecisionResolver } from "./decisions.js";
 import { DESTROY_A_HERO, passiveHandler, REVEAL_THEN } from "./handlers.js";
 import { heroDef, playableHeroes, rollableHeroes, startHeroRoll } from "./heroes.js";
@@ -335,6 +335,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "eachOtherWithClass") return eachOtherWithClassStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "lookTopTakeOne") return lookTopTakeOneStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "drawPlayIfType") return drawPlayIfTypeStep(defs, state, frame, effect.params ?? {}, events);
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).
@@ -563,6 +564,69 @@ function drawRevealThenStep(defs: CardIndex, state: GameState, frame: EffectFram
   }
   events.push({ type: "CARD_REVEALED", player: frame.self, card: { id: card, def: state.cards[card]! } });
   become(state, frame, then);
+}
+
+/**
+ * The custom handler "drawPlayIfType": `self` draws `params.count` cards. If
+ * any of them still in their hand is of the type `params.cardType` names and
+ * can be played, they may play one for free (a "you may" Decision, then one
+ * for which card when there are several, and one for an item's hero), as a
+ * playFromHand would. If they do, they draw `params.thenDraw` more cards, if
+ * set, once that play has resolved or been stopped by a Challenge.
+ */
+function drawPlayIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  const hand = playerState(state, frame.self).hand;
+  if (frame.pc === 0) {
+    // Draws land at the end of the hand; remembered by position, as bindings hold single cards.
+    const before = hand.length;
+    frame.pc = 1;
+    drawCards(defs, state, frame.self, params.count as number, events);
+    hand.slice(before).forEach((card, i) => (frame.bindings[`drawn${i}`] = card));
+    return;
+  }
+  if (frame.pc === 2) {
+    // The free play has resolved.
+    state.stack.pop();
+    if (params.thenDraw !== undefined) drawCards(defs, state, frame.self, params.thenDraw as number, events);
+    return;
+  }
+  const playDrawn: Extract<Effect, { op: "playFromHand" }> = { op: "playFromHand", who: "self", filter: { types: [params.cardType as CardType] }, free: true };
+  const drawn = Object.entries(frame.bindings)
+    .filter(([key, card]) => key.startsWith("drawn") && card != null)
+    .map(([, card]) => card!);
+  const plays = new Map([...playsFrom(defs, state, frame.self, playDrawn)].filter(([card]) => drawn.includes(card)));
+  if (!("play" in frame.bindings)) {
+    if (plays.size === 0) {
+      state.stack.pop();
+      return;
+    }
+    const prompt = `${sourceName(defs, state, frame)}: you may play a drawn ${params.cardType} card`;
+    ask(defs, state, frame, "play", { player: frame.self, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false, effect: playDrawn }, events);
+    return;
+  }
+  if (frame.bindings.play !== ACCEPT || plays.size === 0) {
+    state.stack.pop();
+    return;
+  }
+  if (!("card" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: choose a card to play`;
+    ask(defs, state, frame, "card", { player: frame.self, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: [...plays.keys()] }), discard: false }, events);
+    return;
+  }
+  const card = frame.bindings.card;
+  const play = card == null ? undefined : plays.get(card);
+  if (play === undefined) {
+    state.stack.pop();
+    return;
+  }
+  if (play.action === "PLAY_ITEM" && !("hero" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: choose a hero to equip`;
+    ask(defs, state, frame, "hero", { player: frame.self, kind: "chooseHero", prompt, options: decisionOptions(state, { cards: play.targets }), discard: false }, events);
+    return;
+  }
+  // The frame stays below the play, to draw more once it has resolved.
+  frame.pc = 2;
+  pushCardPlay(state, frame.self, card!, play.action, play.action === "PLAY_ITEM" ? frame.bindings.hero! : null);
 }
 
 /**
