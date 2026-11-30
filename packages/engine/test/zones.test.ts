@@ -1120,3 +1120,62 @@ describe("custom handler destroyKeepItem", () => {
     expect(r.state.pendingDecision).toBeNull();
   });
 });
+
+describe("custom handler lookAtHandTakeOne", () => {
+  const peek: Effect = { op: "custom", handler: "lookAtHandTakeOne" };
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("the controller picks a player, sees their hand, and takes the card they choose from it", () => {
+    const e = engineWith({ peek });
+    const state = handOf(handOf(start(e), "p2", "hero_bard#0", "challenge#0"), "p3", "hero_fighter#0");
+    let r = rollHero(e, state, "peek");
+    let s = r.state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    r = answer(e, s, "p2");
+    s = r.state;
+    const cards = [
+      { id: "hero_bard#0", def: "hero_bard" },
+      { id: "challenge#0", def: "challenge" },
+    ];
+    expect(r.events).toContainEqual({ type: "HAND_SEEN", player: "p1", target: "p2", cards });
+    // Only the looker and the hand's owner see its cards.
+    expect(e.getPlayerEvents(r.events, "p3")).toContainEqual({ type: "HAND_SEEN", player: "p1", target: "p2" });
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard", discard: false });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "hero_bard#0"]);
+    expect(e.getPlayerView(s, "p3").pendingDecision).toEqual({ player: "p1" });
+    r = answer(e, s, "challenge#0");
+    s = r.state;
+    expect(hand(s, "p1")).toContain("challenge#0");
+    expect(hand(s, "p2")).toEqual(["hero_bard#0"]);
+    expect(r.events).toContainEqual({ type: "CARD_PULLED", player: "p1", from: "p2", card: { id: "challenge#0", def: "challenge" } });
+    expect(e.getPlayerEvents(r.events, "p3")).toContainEqual({ type: "CARD_PULLED", player: "p1", from: "p2" });
+    // The hand is seen once, not again when the card is taken.
+    expect(r.events.filter((ev) => ev.type === "HAND_SEEN")).toHaveLength(0);
+    expect(s.pendingDecision).toBeNull();
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("asks nobody whom when only one other player has cards", () => {
+    const e = engineWith({ peek });
+    const state = handOf(handOf(start(e), "p2"), "p3", "hero_fighter#0", "challenge#1");
+    const s = rollHero(e, state, "peek").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard" });
+    const r = answer(e, s, "hero_fighter#0");
+    expect(hand(r.state, "p1")).toContain("hero_fighter#0");
+    expect(hand(r.state, "p3")).toEqual(["challenge#1"]);
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ peek });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "peek");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});

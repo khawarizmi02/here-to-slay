@@ -321,6 +321,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "eachOtherWithClass") return eachOtherWithClassStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "lookTopTakeOne") return lookTopTakeOneStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "drawPlayIfType") return drawPlayIfTypeStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "lookAtHandTakeOne") return lookAtHandTakeOneStep(defs, state, frame, events);
       if (effect.handler === "drawUntilHandSize") {
         // `self` draws until their hand holds `params.size` cards; nothing if it already does.
         state.stack.pop();
@@ -509,6 +510,36 @@ function pullAgainIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFra
   const card = pullOne(state, frame.self, from!, events);
   if (frame.pc === 0) frame.bindings.firstPulled = card;
   frame.pc++;
+}
+
+/**
+ * The custom handler "lookAtHandTakeOne": the controller picks another
+ * player with cards as a Decision, sees their hand (HAND_SEEN), and takes a
+ * card of their choice from it, a second Decision.
+ */
+function lookAtHandTakeOneStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const from = playerRef(defs, state, frame, "from", { choose: "otherWithCards" }, "Choose a player whose hand to look at", events);
+  if (from === undefined) return;
+  if (from === null) {
+    state.stack.pop();
+    return;
+  }
+  const theirs = playerState(state, from).hand;
+  if (!("take" in frame.bindings)) {
+    if (frame.pc === 0) {
+      frame.pc = 1;
+      events.push({ type: "HAND_SEEN", player: frame.self, target: from, cards: theirs.map((id) => ({ id, def: state.cards[id]! })) });
+    }
+    const prompt = `${sourceName(defs, state, frame)}: choose a card to add to your hand`;
+    ask(defs, state, frame, "take", { player: frame.self, kind: "chooseCard", prompt, options: decisionOptions(state, { cards: theirs }), discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  const card = frame.bindings.take;
+  if (card == null || !theirs.includes(card)) return;
+  theirs.splice(theirs.indexOf(card), 1);
+  playerState(state, frame.self).hand.push(card);
+  events.push({ type: "CARD_PULLED", player: frame.self, from, card: { id: card, def: state.cards[card]! } });
 }
 
 /**
