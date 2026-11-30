@@ -28,6 +28,8 @@ export interface PlayerState {
   protectedFrom: ProtectAgainst[];
   /** Whether cards this player plays open no Challenge Window until the turn ends (`cannotBeChallenged`, §5.5). */
   unchallengeable: boolean;
+  /** What every roll this player makes adds until the turn ends (`rollBonusThisTurn`, §5.5). */
+  rollBonusThisTurn: number;
 }
 
 /** What `protectParty` keeps a party's heroes safe from. */

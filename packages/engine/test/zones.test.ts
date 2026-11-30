@@ -1468,3 +1468,46 @@ describe("custom handler cannotBeChallenged", () => {
     expect(load(unchallengeable("nextTurn"))).toThrow(/card "hero_steady": field "effect.params.until": must be "endOfTurn"/);
   });
 });
+
+describe("custom handler rollBonusThisTurn", () => {
+  const boost = (value: unknown): Effect => ({ op: "custom", handler: "rollBonusThisTurn", params: { value } });
+  const endTurn = (e: ReturnType<typeof engineWith>, state: GameState) => act(e, state, { type: "END_TURN", player: state.activePlayer }).state;
+  const bonuses = (events: GameEvent[], player = "p1") =>
+    events.flatMap((ev) => (ev.type === "DICE_ROLLED" && ev.player === player ? [ev.bonus] : []));
+
+  it("adds params.value to every roll the controller makes this turn, Challenge rolls too, and several stack; no Decision", () => {
+    const e = engineWith({ small: boost(2), big: boost(3) });
+    const first = rollHero(e, start(e, { freeRollOnHeroPlay: false }), "small");
+    expect(first.state.pendingDecision).toBeNull();
+    expect(bonuses(first.events)).toEqual([0]);
+
+    const second = roll(e, dice(inParty(first.state, "p1", "hero_big#0"), 4, 3), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_big#0" });
+    expect(bonuses(second.events)).toEqual([2]);
+    expect(second.events.find((ev) => ev.type === "DICE_ROLLED")).toMatchObject({ dice: [4, 3], bonus: 2, total: 9 });
+
+    const played = act(e, give(give(second.state, "p1", "hero_bard#0"), "p2", "challenge#0"), { type: "PLAY_HERO", player: "p1", card: "hero_bard#0" });
+    const challenged = act(e, dice(played.state, 1, 1, 1, 1), { type: "PLAY_CHALLENGE", player: "p2", card: "challenge#0" });
+    expect(bonuses(challenged.events, "p1")).toEqual([5]);
+    expect(bonuses(challenged.events, "p2")).toEqual([0]);
+  });
+
+  it("ends with the turn: no other player gets it, and the controller's next turn starts without it", () => {
+    const e = engineWith({ small: boost(2), plain: { op: "draw", who: "self", amount: 1 } });
+    let s = endTurn(e, rollHero(e, start(e, { freeRollOnHeroPlay: false }), "small").state);
+    expect(s.activePlayer).toBe("p2");
+    const other = roll(e, dice(inParty(s, "p2", "hero_bard#0"), 4, 3), { type: "ROLL_HERO_EFFECT", player: "p2", hero: "hero_bard#0" });
+    expect(bonuses(other.events, "p2")).toEqual([0]);
+    s = endTurn(e, endTurn(e, other.state));
+    expect(s.activePlayer).toBe("p1");
+    const mine = roll(e, dice(inParty(s, "p1", "hero_plain#0"), 4, 3), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_plain#0" });
+    expect(bonuses(mine.events)).toEqual([0]);
+  });
+
+  it("fails as the cards load when params.value isn't a whole number", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ small: effect }));
+    expect(load(boost(2))).not.toThrow();
+    expect(load({ op: "custom", handler: "rollBonusThisTurn" })).toThrow(/card "hero_small": field "effect.params.value": must be a whole number above 0/);
+    expect(load(boost(0))).toThrow(/field "effect.params.value": must be a whole number above 0/);
+    expect(load(boost(1.5))).toThrow(/field "effect.params.value": must be a whole number above 0/);
+  });
+});

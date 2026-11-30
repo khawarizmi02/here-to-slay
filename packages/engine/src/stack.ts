@@ -340,6 +340,12 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
         playerState(state, frame.self).unchallengeable = true;
         return;
       }
+      if (effect.handler === "rollBonusThisTurn") {
+        // For the rest of the turn, every roll `self` makes adds `params.value`; several stack. No Decision.
+        state.stack.pop();
+        playerState(state, frame.self).rollBonusThisTurn += effect.params!.value as number;
+        return;
+      }
       if (effect.handler === "drawUntilHandSize") {
         // `self` draws until their hand holds `params.size` cards; nothing if it already does.
         state.stack.pop();

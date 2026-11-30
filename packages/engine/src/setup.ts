@@ -78,6 +78,7 @@ export function createGame(opts: CreateGameOptions): GameState {
     slainMonsters: [],
     protectedFrom: [],
     unchallengeable: false,
+    rollBonusThisTurn: 0,
   }));
 
   const state: GameState = {
