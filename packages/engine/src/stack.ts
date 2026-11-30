@@ -355,6 +355,11 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
         if (short > 0) drawCards(defs, state, frame.self, short, events);
         return;
       }
+      if (effect.handler === "doNothing") {
+        // A hero whose effect does nothing at all. No Decision, no event.
+        state.stack.pop();
+        return;
+      }
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).

@@ -513,6 +513,7 @@ Custom handlers the engine knows (`{ op: "custom", handler }`; an unknown handle
 | `protectParty` | Until the start of `self`'s next turn, the heroes in their party (heroes that join it later included) can't be hit by `params.against`: `steal` or `destroy`. They aren't offered as targets, and effects that would hit them skip them, `self`'s own included. No Decision. An `against` that is neither, or an `until` other than `nextTurn`, fails as the cards load. |
 | `returnCursedItem` | `self` takes a Cursed Item equipped to a hero in their own party back into their hand (`ITEM_RETURNED`), picked as a Decision when there are several. Other players' Cursed Items and plain items aren't offered; nothing happens if there is none. |
 | `cannotBeChallenged` | Until the next turn starts, the Hero, Item and Magic cards `self` plays open no Challenge Window, so no one can challenge them. No Decision. An `until` other than `endOfTurn` fails as the cards load. |
+| `doNothing` | Nothing happens: a hero whose effect is to do nothing. No Decision, no event. Unlike an unknown handler, it is named on purpose; any `params` fail as the cards load. |
 | `rollBonusThisTurn` | Until the next turn starts, every roll `self` makes (hero, monster and Challenge rolls) adds `params.value`; several stack. No Decision. A `value` that isn't a whole number above 0 fails as the cards load. |
 
 ### 5.6 Placeholder card examples

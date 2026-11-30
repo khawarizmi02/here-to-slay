@@ -121,6 +121,7 @@ const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unk
     Number.isInteger(params.value) && (params.value as number) > 0 ? [] : [`field "${path}.params.value": must be a whole number above 0`],
   cannotBeChallenged: (params, path) =>
     params.until === undefined || params.until === "endOfTurn" ? [] : [`field "${path}.params.until": must be "endOfTurn"`],
+  doNothing: (params, path) => (Object.keys(params).length === 0 ? [] : [`field "${path}.params": doNothing takes no params`]),
 };
 
 /** What `protectParty` can keep a party's heroes safe from, by its `params.against`. */

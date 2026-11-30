@@ -1621,3 +1621,25 @@ describe("custom handler rollBonusThisTurn", () => {
     expect(load(boost(1.5))).toThrow(/field "effect.params.value": must be a whole number above 0/);
   });
 });
+
+describe("custom handler doNothing", () => {
+  const nothing: Effect = { op: "custom", handler: "doNothing" };
+
+  it("a successful roll resolves with nothing changed: no Decision, no events past the roll", () => {
+    const e = engineWith({ idle: nothing });
+    const s = start(e, { freeRollOnHeroPlay: false });
+    const hands = s.players.map((p) => [...p.hand]);
+    const r = rollHero(e, s, "idle");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.stack).toEqual([]);
+    expect(r.state.players.map((p) => p.hand)).toEqual(hands);
+  });
+
+  it("fails as the cards load when it is given params", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ idle: effect }));
+    expect(load(nothing)).not.toThrow();
+    expect(load({ ...nothing, params: {} })).not.toThrow();
+    expect(load({ ...nothing, params: { count: 1 } })).toThrow(/card "hero_idle": field "effect.params": doNothing takes no params/);
+  });
+});
