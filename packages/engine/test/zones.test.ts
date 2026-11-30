@@ -411,3 +411,299 @@ describe("custom handler pullAgainIfType", () => {
     expect(none.state.pendingDecision).toBeNull();
   });
 });
+
+describe("custom handler eachOtherDiscardsTakeOne", () => {
+  const gather: Effect = { op: "custom", handler: "eachOtherDiscardsTakeOne" };
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("has each other player discard a card of their choice, then the controller takes one of them", () => {
+    const e = engineWith({ gather });
+    const state = handOf(handOf(start(e), "p2", "hero_bard#0", "challenge#0"), "p3", "hero_fighter#0", "challenge#1");
+    let s = rollHero(e, state, "gather").state;
+    // In turn order after the controller, each discarder picks their own card.
+    expect(decision(s)).toMatchObject({ player: "p2", kind: "chooseCardFromHand", discard: true });
+    s = answer(e, s, "hero_bard#0").state;
+    expect(decision(s)).toMatchObject({ player: "p3", kind: "chooseCardFromHand", discard: true });
+    s = answer(e, s, "challenge#1").state;
+    expect(hand(s, "p2")).toEqual(["challenge#0"]);
+    expect(hand(s, "p3")).toEqual(["hero_fighter#0"]);
+    // The controller picks only among the cards just discarded.
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["challenge#1", "hero_bard#0"]);
+    const r = answer(e, s, "hero_bard#0");
+    s = r.state;
+    expect(hand(s, "p1")).toContain("hero_bard#0");
+    expect(s.discardPile).toContain("challenge#1");
+    expect(s.discardPile).not.toContain("hero_bard#0");
+    expect(r.events).toContainEqual(expect.objectContaining({ type: "CARD_SEARCHED", player: "p1", from: "discardPile" }));
+    expect(s.pendingDecision).toBeNull();
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("skips a player with no cards, and the controller takes a lone discard without a Decision", () => {
+    const e = engineWith({ gather });
+    const state = handOf(handOf(start(e), "p2"), "p3", "hero_fighter#0", "challenge#1");
+    let s = rollHero(e, state, "gather").state;
+    expect(decision(s)).toMatchObject({ player: "p3" });
+    s = answer(e, s, "challenge#1").state;
+    expect(s.pendingDecision).toBeNull();
+    expect(hand(s, "p1")).toContain("challenge#1");
+    expect(s.discardPile).not.toContain("challenge#1");
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ gather });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "gather");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});
+
+describe("custom handler drawRevealThen", () => {
+  const drawReveal = (params: Record<string, unknown> = { count: 2, cardType: "challenge", then: "destroy" }): Effect => ({
+    op: "custom",
+    handler: "drawRevealThen",
+    params,
+  });
+  /** The main deck starts with `cards`, taken from wherever they are. */
+  const deckTop = (state: GameState, ...cards: string[]) => {
+    for (const p of state.players) p.hand = p.hand.filter((c) => !cards.includes(c));
+    state.discardPile = state.discardPile.filter((c) => !cards.includes(c));
+    state.mainDeck = [...cards, ...state.mainDeck.filter((c) => !cards.includes(c))];
+    return state;
+  };
+  const drawn = (events: GameEvent[]) => events.filter((ev) => ev.type === "CARD_DRAWN");
+
+  it("draws, then the controller may reveal a drawn card of the named type to destroy a hero", () => {
+    const e = engineWith({ sift: drawReveal() });
+    const state = inParty(deckTop(start(e), "hero_bard#0", "challenge#0"), "p2", "hero_fighter#0", "hero_ranger#0");
+    const r0 = rollHero(e, state, "sift");
+    let s = r0.state;
+    expect(drawn(r0.events)).toHaveLength(2);
+    expect(hand(s, "p1")).toEqual(expect.arrayContaining(["hero_bard#0", "challenge#0"]));
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+
+    const r = answer(e, s, "accept");
+    s = r.state;
+    // The only drawn card of the type is revealed without a pick, then the controller picks a hero to destroy.
+    expect(r.events).toContainEqual({ type: "CARD_REVEALED", player: "p1", card: { id: "challenge#0", def: "challenge" } });
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero" });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_fighter#0", "hero_ranger#0"]);
+    s = answer(e, s, "hero_fighter#0").state;
+    expect(party(s, "p2").map((h) => h.instanceId)).toEqual(["hero_ranger#0"]);
+    expect(s.discardPile).toContain("hero_fighter#0");
+    // Revealing keeps the card in hand.
+    expect(hand(s, "p1")).toContain("challenge#0");
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("the revealed card is public in every player's events", () => {
+    const e = engineWith({ sift: drawReveal() });
+    const state = inParty(deckTop(start(e), "challenge#0", "hero_bard#0"), "p2", "hero_fighter#0");
+    const r = answer(e, rollHero(e, state, "sift").state, "accept");
+    const revealed = { type: "CARD_REVEALED", player: "p1", card: { id: "challenge#0", def: "challenge" } };
+    expect(e.getPlayerEvents(r.events, "p3")).toContainEqual(revealed);
+    expect(e.getPlayerEvents(r.events, "spectator")).toContainEqual(revealed);
+  });
+
+  it("with several drawn cards of the type, the controller picks which to reveal", () => {
+    const e = engineWith({ sift: drawReveal() });
+    const state = inParty(deckTop(start(e), "challenge#0", "challenge#1"), "p2", "hero_fighter#0", "hero_ranger#0");
+    let s = answer(e, rollHero(e, state, "sift").state, "accept").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCardFromHand", discard: false });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "challenge#1"]);
+    const r = answer(e, s, "challenge#1");
+    expect(r.events).toContainEqual({ type: "CARD_REVEALED", player: "p1", card: { id: "challenge#1", def: "challenge" } });
+    s = r.state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero" });
+  });
+
+  it("declining reveals nothing and destroys nothing", () => {
+    const e = engineWith({ sift: drawReveal() });
+    const state = inParty(deckTop(start(e), "challenge#0", "hero_bard#0"), "p2", "hero_fighter#0");
+    const r = answer(e, rollHero(e, state, "sift").state, "decline");
+    expect(r.events.map((ev) => ev.type)).not.toContain("CARD_REVEALED");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p2")).toHaveLength(1);
+  });
+
+  it("asks nothing when no drawn card is of the type, even if one already in hand is", () => {
+    const e = engineWith({ sift: drawReveal() });
+    const state = inParty(give(deckTop(start(e), "hero_bard#0", "hero_ranger#0"), "p1", "challenge#0"), "p2", "hero_fighter#0");
+    const r = rollHero(e, state, "sift");
+    expect(drawn(r.events)).toHaveLength(2);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p2")).toHaveLength(1);
+  });
+
+  it("draws the number of cards params.count names, and checks the type params.cardType names", () => {
+    const e = engineWith({ sift: drawReveal({ count: 3, cardType: "hero", then: "destroy" }) });
+    const state = inParty(deckTop(start(e), "challenge#0", "challenge#1", "hero_bard#0"), "p2", "hero_fighter#0");
+    const r = rollHero(e, state, "sift");
+    expect(drawn(r.events)).toHaveLength(3);
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+  });
+
+  it("fails as the cards load when its params can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ sift: effect }));
+    expect(load(drawReveal())).not.toThrow();
+    expect(load(drawReveal({ count: 0, cardType: "challenge", then: "destroy" }))).toThrow(/card "hero_sift": field "effect.params.count"/);
+    expect(load(drawReveal({ count: 2, cardType: "challenges", then: "destroy" }))).toThrow(/card "hero_sift": field "effect.params.cardType"/);
+    expect(load(drawReveal({ count: 2, cardType: "challenge", then: "steal" }))).toThrow(
+      /card "hero_sift": field "effect.params.then": must be one of "destroy"/,
+    );
+    expect(load({ op: "custom", handler: "drawRevealThen" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler discardUpToThenDestroyEach", () => {
+  const discardDestroy = (params: Record<string, unknown> = { max: 2 }): Effect => ({ op: "custom", handler: "discardUpToThenDestroyEach", params });
+  const emptyHand = (state: GameState, player: string) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return state;
+  };
+
+  it("the controller discards cards one by one, then destroys a hero for each", () => {
+    const e = engineWith({ purge: discardDestroy() });
+    const state = inParty(give(start(e), "p1", "challenge#0", "challenge#1"), "p2", "hero_fighter#0", "hero_ranger#0");
+    let s = rollHero(e, state, "purge").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    s = answer(e, s, "accept").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCardFromHand", discard: true });
+    let r = answer(e, s, "challenge#0");
+    expect(r.events).toContainEqual({ type: "CARD_DISCARDED", player: "p1", card: { id: "challenge#0", def: "challenge" } });
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    s = answer(e, r.state, "accept").state;
+    s = answer(e, s, "challenge#1").state;
+    // Two discarded, the most params.max allows: no third offer, straight to the first destroy.
+    expect(hand(s, "p1")).not.toContain("challenge#1");
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero" });
+    // The second destroy has one hero left to take, so it needs no pick.
+    r = answer(e, s, "hero_fighter#0");
+    expect(r.events.filter((ev) => ev.type === "HERO_DESTROYED")).toHaveLength(2);
+    expect(party(r.state, "p2")).toEqual([]);
+    expect(r.state.discardPile).toEqual(expect.arrayContaining(["hero_fighter#0", "hero_ranger#0"]));
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("stopping early destroys only as many heroes as cards were discarded", () => {
+    const e = engineWith({ purge: discardDestroy({ max: 3 }) });
+    const state = inParty(give(start(e), "p1", "challenge#0", "challenge#1"), "p2", "hero_fighter#0", "hero_ranger#0");
+    let s = answer(e, rollHero(e, state, "purge").state, "accept").state;
+    s = answer(e, s, "challenge#0").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    s = answer(e, s, "decline").state;
+    const r = answer(e, s, "hero_fighter#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p2").map((h) => h.instanceId)).toEqual(["hero_ranger#0"]);
+    expect(hand(r.state, "p1")).toContain("challenge#1");
+  });
+
+  it("declining at once discards and destroys nothing", () => {
+    const e = engineWith({ purge: discardDestroy() });
+    const state = inParty(give(start(e), "p1", "challenge#0"), "p2", "hero_fighter#0");
+    const r = answer(e, rollHero(e, state, "purge").state, "decline");
+    expect(r.events.map((ev) => ev.type)).not.toContain("CARD_DISCARDED");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p2")).toHaveLength(1);
+  });
+
+  it("stops offering once the hand is empty", () => {
+    const e = engineWith({ purge: discardDestroy({ max: 3 }) });
+    const state = inParty(give(emptyHand(start(e), "p1"), "p1", "challenge#0"), "p2", "hero_fighter#0", "hero_ranger#0");
+    let s = answer(e, rollHero(e, state, "purge").state, "accept").state;
+    // The only card is discarded without a pick, and with the hand empty there is no further offer.
+    expect(hand(s, "p1")).toEqual([]);
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero" });
+    s = answer(e, s, "hero_ranger#0").state;
+    expect(s.pendingDecision).toBeNull();
+    expect(party(s, "p2").map((h) => h.instanceId)).toEqual(["hero_fighter#0"]);
+  });
+
+  it("asks nothing with an empty hand", () => {
+    const e = engineWith({ purge: discardDestroy() });
+    const state = inParty(emptyHand(start(e), "p1"), "p2", "hero_fighter#0");
+    const r = rollHero(e, state, "purge");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(party(r.state, "p2")).toHaveLength(1);
+  });
+
+  it("fails as the cards load when params.max can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ purge: effect }));
+    expect(load(discardDestroy())).not.toThrow();
+    expect(load(discardDestroy({ max: 0 }))).toThrow(/card "hero_purge": field "effect.params.max": must be a whole number above 0/);
+    expect(load(discardDestroy({ max: 1.5 }))).toThrow(/card "hero_purge": field "effect.params.max"/);
+    expect(load({ op: "custom", handler: "discardUpToThenDestroyEach" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler eachOtherWithClass", () => {
+  const withClass = (params: Record<string, unknown>): Effect => ({ op: "custom", handler: "eachOtherWithClass", params });
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("discard: each other player with a hero of the class discards a card of their choice", () => {
+    const e = engineWith({ press: withClass({ heroClass: "fighter", then: "discard" }) });
+    let state = inParty(inParty(inParty(start(e, {}, 4), "p2", "hero_fighter#0"), "p3", "hero_bard#0"), "p4", "hero_fighter#1");
+    state = handOf(handOf(handOf(state, "p2", "challenge#0", "challenge#1"), "p3", "hero_ranger#0"), "p4", "item_plain#0", "item_plain#1");
+    // The controller's own fighter doesn't make them discard.
+    state = inParty(state, "p1", "hero_fighter#2");
+    const before = [...hand(state, "p1")];
+    let s = rollHero(e, state, "press").state;
+    expect(decision(s)).toMatchObject({ player: "p2", kind: "chooseCardFromHand", discard: true });
+    s = answer(e, s, "challenge#1").state;
+    // p3 has no fighter, so p4 is next.
+    expect(decision(s)).toMatchObject({ player: "p4", kind: "chooseCardFromHand", discard: true });
+    const r = answer(e, s, "item_plain#0");
+    expect(hand(r.state, "p2")).toEqual(["challenge#0"]);
+    expect(hand(r.state, "p3")).toEqual(["hero_ranger#0"]);
+    expect(hand(r.state, "p4")).toEqual(["item_plain#1"]);
+    expect(hand(r.state, "p1")).toEqual(before);
+    expect(r.events).toContainEqual({ type: "CARD_DISCARDED", player: "p4", card: { id: "item_plain#0", def: "item_plain" } });
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("pull: the controller pulls a card from each at random, a Mask counting, and skips an empty hand", () => {
+    const e = engineWith({ pick: withClass({ heroClass: "thief", then: "pull" }) });
+    let state = equip(inParty(start(e, {}, 4), "p2", "hero_bard#0"), "hero_bard#0", "item_mask_thief#0");
+    state = inParty(inParty(state, "p3", "hero_fighter#0"), "p4", "hero_thief#0");
+    state = handOf(handOf(handOf(state, "p2", "challenge#0"), "p3", "challenge#1"), "p4");
+    const r = rollHero(e, state, "pick");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.events.filter((ev) => ev.type === "CARD_PULLED")).toEqual([
+      { type: "CARD_PULLED", player: "p1", from: "p2", card: { id: "challenge#0", def: "challenge" } },
+    ]);
+    expect(hand(r.state, "p1")).toContain("challenge#0");
+    expect(hand(r.state, "p3")).toEqual(["challenge#1"]);
+  });
+
+  it("does nothing when no other player has a hero of the class", () => {
+    const e = engineWith({ press: withClass({ heroClass: "guardian", then: "discard" }) });
+    const r = rollHero(e, inParty(start(e), "p2", "hero_fighter#0"), "press");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("fails as the cards load when its params can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ press: effect }));
+    expect(load(withClass({ heroClass: "fighter", then: "pull" }))).not.toThrow();
+    expect(load(withClass({ heroClass: "knight", then: "pull" }))).toThrow(/card "hero_press": field "effect.params.heroClass": must be one of/);
+    expect(load(withClass({ heroClass: "fighter", then: "steal" }))).toThrow(/card "hero_press": field "effect.params.then": must be one of "discard", "pull"/);
+    expect(load({ op: "custom", handler: "eachOtherWithClass" })).toThrow(CardLoadError);
+  });
+});

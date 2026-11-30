@@ -1,4 +1,4 @@
-import { CARD_TYPES, CardLoadError, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
+import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
 import type { CardIndex, EffectFrame, GameEvent, GameState } from "./types.js";
 
 /*
@@ -77,10 +77,41 @@ export function checkHandlers(defs: readonly CardDef[]): void {
  * unknown handler does nothing, so neither is checked.
  */
 const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unknown>, path: string) => string[]>> = {
-  pullAgainIfType: (params, path) =>
-    (CARD_TYPES as readonly unknown[]).includes(params.cardType)
+  pullAgainIfType: (params, path) => cardTypeProblems(params, path),
+  drawRevealThen: (params, path) => [
+    ...(Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`]),
+    ...cardTypeProblems(params, path),
+    ...(typeof params.then === "string" && Object.hasOwn(REVEAL_THEN, params.then)
       ? []
-      : [`field "${path}.params.cardType": must be one of ${CARD_TYPES.map((t) => `"${t}"`).join(", ")}`],
+      : [`field "${path}.params.then": must be one of ${Object.keys(REVEAL_THEN).map((t) => `"${t}"`).join(", ")}`]),
+  ],
+  discardUpToThenDestroyEach: (params, path) =>
+    Number.isInteger(params.max) && (params.max as number) > 0 ? [] : [`field "${path}.params.max": must be a whole number above 0`],
+  eachOtherWithClass: (params, path) => [
+    ...((HERO_CLASSES as readonly unknown[]).includes(params.heroClass)
+      ? []
+      : [`field "${path}.params.heroClass": must be one of ${HERO_CLASSES.map((c) => `"${c}"`).join(", ")}`]),
+    ...((EACH_OTHER_WITH_CLASS_THEN as readonly unknown[]).includes(params.then)
+      ? []
+      : [`field "${path}.params.then": must be one of ${EACH_OTHER_WITH_CLASS_THEN.map((t) => `"${t}"`).join(", ")}`]),
+  ],
+};
+
+/** What `eachOtherWithClass` does to each player it affects, by its `params.then`. */
+const EACH_OTHER_WITH_CLASS_THEN = ["discard", "pull"] as const;
+
+function cardTypeProblems(params: Record<string, unknown>, path: string): string[] {
+  return (CARD_TYPES as readonly unknown[]).includes(params.cardType)
+    ? []
+    : [`field "${path}.params.cardType": must be one of ${CARD_TYPES.map((t) => `"${t}"`).join(", ")}`];
+}
+
+/** DESTROY a Hero card: another player's, chosen by `self`. */
+export const DESTROY_A_HERO: Effect = { op: "destroy", target: { owner: "other", chosenBy: "self" } };
+
+/** What `drawRevealThen` does once a card is revealed, by its `params.then`. */
+export const REVEAL_THEN: Readonly<Record<string, Effect>> = {
+  destroy: DESTROY_A_HERO,
 };
 
 /** The problems with the params of each custom op in `effect`, nested ops included; `path` is where `effect` sits. */

@@ -1,7 +1,7 @@
 import { challengeDuelStep, challengeRolled } from "./challenges.js";
 import type { CardFilter, Effect, HeroFilter, PassiveAbility, PlayerFilter, PlayerRef } from "@here-to-slay/cards";
 import { decisionOptions, openDecision, type DecisionResolver } from "./decisions.js";
-import { passiveHandler } from "./handlers.js";
+import { DESTROY_A_HERO, passiveHandler, REVEAL_THEN } from "./handlers.js";
 import { heroDef, playableHeroes, rollableHeroes, startHeroRoll } from "./heroes.js";
 import { closeModifierWindow, pushModifierWindow } from "./modifiers.js";
 import { monsterAttackOutcome, monsterDef, pushPenalty, slayMonster } from "./monsters.js";
@@ -330,6 +330,10 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
     case "custom":
       if (effect.handler === "rollHero") return rollHeroStep(defs, state, frame, events);
       if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
+      if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
+      if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "eachOtherWithClass") return eachOtherWithClassStep(defs, state, frame, effect.params ?? {}, events);
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).
@@ -511,6 +515,164 @@ function pullAgainIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFra
   const card = pullOne(state, frame.self, from!, events);
   if (frame.pc === 0) frame.bindings.firstPulled = card;
   frame.pc++;
+}
+
+/**
+ * The custom handler "drawRevealThen": `self` draws `params.count` cards. If
+ * any of them still in their hand is of the type `params.cardType` names,
+ * they may reveal one, picked as a Decision when there are several, and then
+ * the effect `params.then` names runs (REVEAL_THEN).
+ */
+function drawRevealThenStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  const hand = playerState(state, frame.self).hand;
+  if (frame.pc === 0) {
+    // Draws land at the end of the hand; remembered by position, as bindings hold single cards.
+    const before = hand.length;
+    frame.pc = 1;
+    drawCards(defs, state, frame.self, params.count as number, events);
+    hand.slice(before).forEach((card, i) => (frame.bindings[`drawn${i}`] = card));
+    return;
+  }
+  const matching = Object.entries(frame.bindings)
+    .filter(([key, card]) => key.startsWith("drawn") && card != null && hand.includes(card) && defs.get(state.cards[card]!)?.type === params.cardType)
+    .map(([, card]) => card!);
+  const then = REVEAL_THEN[params.then as string]!;
+  if (!("reveal" in frame.bindings)) {
+    if (matching.length === 0) {
+      state.stack.pop();
+      return;
+    }
+    const prompt = `${sourceName(defs, state, frame)}: you may reveal a drawn ${params.cardType} card`;
+    ask(defs, state, frame, "reveal", { player: frame.self, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false, effect: then }, events);
+    return;
+  }
+  if (frame.bindings.reveal !== ACCEPT || matching.length === 0) {
+    state.stack.pop();
+    return;
+  }
+  if (!("revealed" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: choose a card to reveal`;
+    ask(defs, state, frame, "revealed", { player: frame.self, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: matching }), discard: false }, events);
+    return;
+  }
+  const card = frame.bindings.revealed;
+  if (card == null || !matching.includes(card)) {
+    state.stack.pop();
+    return;
+  }
+  events.push({ type: "CARD_REVEALED", player: frame.self, card: { id: card, def: state.cards[card]! } });
+  become(state, frame, then);
+}
+
+/**
+ * The custom handler "discardUpToThenDestroyEach": `self` discards up to
+ * `params.max` cards, one at a time: a "you may" Decision, then a Decision
+ * for which card. They stop when they decline, reach the max or run out of
+ * cards. Then they DESTROY a Hero card for each card discarded.
+ */
+function discardUpToThenDestroyEachStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  const hand = playerState(state, frame.self).hand;
+  const max = params.max as number;
+  // frame.pc counts the cards discarded so far.
+  const more = `more${frame.pc}`;
+  const declined = more in frame.bindings && frame.bindings[more] !== ACCEPT;
+  if (!declined && frame.pc < max && hand.length > 0) {
+    if (!(more in frame.bindings)) {
+      const prompt = `${sourceName(defs, state, frame)}: you may discard a card to destroy a hero (${frame.pc} of up to ${max} discarded)`;
+      ask(defs, state, frame, more, { player: frame.self, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false, effect: DESTROY_A_HERO }, events);
+      return;
+    }
+    const key = `card${frame.pc}`;
+    if (!(key in frame.bindings)) {
+      const prompt = `${sourceName(defs, state, frame)}: choose a card to discard`;
+      ask(defs, state, frame, key, { player: frame.self, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: hand }), discard: true }, events);
+      return;
+    }
+    const card = frame.bindings[key];
+    if (card != null && hand.includes(card)) {
+      discardFromHand(state, frame.self, card, events);
+      frame.pc++;
+      return;
+    }
+  }
+  if (frame.pc === 0) state.stack.pop();
+  else become(state, frame, { op: "sequence", steps: Array.from({ length: frame.pc }, () => DESTROY_A_HERO) });
+}
+
+/**
+ * The custom handler "eachOtherWithClass": each other player with a hero of
+ * class `params.heroClass` in their party (a Mask counts), in turn order
+ * after `self`, is affected by `params.then`: "discard", they discard a card
+ * they pick as a Decision; "pull", `self` pulls a card at random from their
+ * hand. A player with no cards is skipped.
+ */
+function eachOtherWithClassStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  frame.players ??= fromPlayer(state, frame.self)
+    .slice(1)
+    .filter((id) => playerState(state, id).party.some((h) => heroClass(defs, state, h.instanceId) === params.heroClass));
+  const next = frame.players[frame.pc];
+  if (next === undefined) {
+    state.stack.pop();
+    return;
+  }
+  const hand = playerState(state, next).hand;
+  if (hand.length > 0) {
+    if (params.then === "pull") pullOne(state, frame.self, next, events);
+    else {
+      const key = `discard${frame.pc}`;
+      if (!(key in frame.bindings)) {
+        const prompt = `${sourceName(defs, state, frame)}: choose a card to discard`;
+        ask(defs, state, frame, key, { player: next, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: hand }), discard: true }, events);
+        return;
+      }
+      const card = frame.bindings[key];
+      if (card != null && hand.includes(card)) discardFromHand(state, next, card, events);
+    }
+  }
+  frame.pc++;
+}
+
+/**
+ * The custom handler "eachOtherDiscardsTakeOne": each other player with
+ * cards, in turn order after `self`, discards a card they pick as a Decision.
+ * Then `self` picks one of those discards as a Decision and takes it from the
+ * discard pile into their hand. Nothing if nobody else has cards.
+ */
+function eachOtherDiscardsTakeOneStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  frame.players ??= fromPlayer(state, frame.self).slice(1);
+  const next = frame.players[frame.pc];
+  if (next !== undefined) {
+    const hand = playerState(state, next).hand;
+    if (hand.length > 0) {
+      const key = `discard${frame.pc}`;
+      if (!(key in frame.bindings)) {
+        const prompt = `${sourceName(defs, state, frame)}: choose a card to discard`;
+        ask(defs, state, frame, key, { player: next, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: hand }), discard: true }, events);
+        return;
+      }
+      const card = frame.bindings[key];
+      if (card != null && hand.includes(card)) discardFromHand(state, next, card, events);
+    }
+    frame.pc++;
+    return;
+  }
+  // Only the discards still in the pile: a passive may have moved one.
+  const discards = frame.players.map((_, i) => frame.bindings[`discard${i}`]).filter((c): c is string => c != null && state.discardPile.includes(c));
+  if (!("take" in frame.bindings)) {
+    if (discards.length === 0) {
+      state.stack.pop();
+      return;
+    }
+    const prompt = `${sourceName(defs, state, frame)}: choose a discarded card to take`;
+    ask(defs, state, frame, "take", { player: frame.self, kind: "chooseCard", prompt, options: decisionOptions(state, { cards: discards }), discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  const card = frame.bindings.take;
+  if (card == null || !discards.includes(card)) return;
+  state.discardPile = state.discardPile.filter((c) => c !== card);
+  playerState(state, frame.self).hand.push(card);
+  events.push({ type: "CARD_SEARCHED", player: frame.self, from: "discardPile", card: { id: card, def: state.cards[card]! } });
 }
 
 /**

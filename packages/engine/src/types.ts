@@ -419,6 +419,8 @@ export type GameEvent =
   | { type: "CARD_SEARCHED"; player: PlayerId; from: "discardPile" | "mainDeck"; card?: CardView }
   /** `player` looked at `target`'s hand. `cards` is present only in their two copies of the event. */
   | { type: "HAND_SEEN"; player: PlayerId; target: PlayerId; cards?: CardView[] }
+  /** `player` showed everyone `card` from their hand, where it stays. */
+  | { type: "CARD_REVEALED"; player: PlayerId; card: CardView }
   /** `a` and `b` swapped hands. */
   | { type: "HANDS_TRADED"; a: PlayerId; b: PlayerId }
   /** The active player gained `amount` action points this turn. */
