@@ -87,6 +87,19 @@ const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unk
   ],
   discardUpToThenDestroyEach: (params, path) =>
     Number.isInteger(params.max) && (params.max as number) > 0 ? [] : [`field "${path}.params.max": must be a whole number above 0`],
+  pullThenVictimMayDraw: (params, path) =>
+    Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`],
+  lookTopTakeOne: (params, path) =>
+    Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`],
+  drawUntilHandSize: (params, path) =>
+    Number.isInteger(params.size) && (params.size as number) > 0 ? [] : [`field "${path}.params.size": must be a whole number above 0`],
+  drawPlayIfType: (params, path) => [
+    ...(Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`]),
+    ...cardTypeProblems(params, path),
+    ...(params.thenDraw === undefined || (Number.isInteger(params.thenDraw) && (params.thenDraw as number) > 0)
+      ? []
+      : [`field "${path}.params.thenDraw": must be a whole number above 0`]),
+  ],
   eachOtherWithClass: (params, path) => [
     ...((HERO_CLASSES as readonly unknown[]).includes(params.heroClass)
       ? []

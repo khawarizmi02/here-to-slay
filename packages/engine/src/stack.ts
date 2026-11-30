@@ -1,5 +1,5 @@
 import { challengeDuelStep, challengeRolled } from "./challenges.js";
-import type { CardFilter, Effect, HeroFilter, PassiveAbility, PlayerFilter, PlayerRef } from "@here-to-slay/cards";
+import type { CardFilter, CardType, Effect, HeroFilter, PassiveAbility, PlayerFilter, PlayerRef } from "@here-to-slay/cards";
 import { decisionOptions, openDecision, type DecisionResolver } from "./decisions.js";
 import { DESTROY_A_HERO, passiveHandler, REVEAL_THEN } from "./handlers.js";
 import { heroDef, playableHeroes, rollableHeroes, startHeroRoll } from "./heroes.js";
@@ -11,7 +11,7 @@ import { actionCost, passiveSourcesAt, rollBonus, type HookContext } from "./pas
 import { fromPlayer, playerState } from "./players.js";
 import { nextInt, rollD6, shuffle } from "./rng.js";
 import { heroClass } from "./selectors.js";
-import { discardFromHand, drawCards, turnStep } from "./turns.js";
+import { discardFromHand, drawCards, reshuffleDiscardPile, turnStep } from "./turns.js";
 import { checkWin } from "./wins.js";
 import { openWindow } from "./windows.js";
 import {
@@ -303,26 +303,8 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (picked !== null) stealHero(defs, state, frame.self, picked.owner, picked.hero, events);
       return;
     }
-    case "destroy": {
-      const candidates = heroesMatching(defs, state, frame.self, effect.target);
-      const picked = pickHero(defs, state, frame, "hero", chooserOf(frame, effect.target), candidates, "Choose a hero to destroy", events);
-      if (picked === undefined) return;
-      if (picked !== null && !("pickedFrom" in frame.bindings)) {
-        // Whose party the hero is picked from; the destroyer's beforeHeroDestroyed passives run first, then the owner's.
-        frame.bindings.pickedFrom = picked.owner;
-        const ctx = { target: picked.hero, owner: picked.owner, by: frame.self };
-        if (picked.owner !== frame.self) pushTriggers(defs, state, picked.owner, "beforeHeroDestroyed", ctx);
-        pushTriggers(defs, state, frame.self, "beforeHeroDestroyed", ctx);
-        return;
-      }
-      state.stack.pop();
-      // Only if it is still in the party it was picked from: a passive may have taken it.
-      const owner = frame.bindings.pickedFrom;
-      if (picked !== null && owner !== undefined && owner !== null && playerState(state, owner).party.some((h) => h.instanceId === picked.hero)) {
-        discardHero(defs, state, "HERO_DESTROYED", frame.self, owner, picked.hero, events);
-      }
-      return;
-    }
+    case "destroy":
+      return destroyStep(defs, state, frame, effect.target, false, events);
     case "sacrifice":
       return sacrificeStep(defs, state, frame, effect, events);
     case "pull":
@@ -330,10 +312,22 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
     case "custom":
       if (effect.handler === "rollHero") return rollHeroStep(defs, state, frame, events);
       if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
+      if (effect.handler === "destroyKeepItem") return destroyStep(defs, state, frame, ANOTHER_PLAYERS_HERO, true, events);
+      if (effect.handler === "stealThenPullSamePlayer") return stealThenPullSamePlayerStep(defs, state, frame, events);
+      if (effect.handler === "pullThenVictimMayDraw") return pullThenVictimMayDrawStep(defs, state, frame, effect.params!.count as number, events);
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
       if (effect.handler === "drawRevealThen") return drawRevealThenStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "discardUpToThenDestroyEach") return discardUpToThenDestroyEachStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "eachOtherWithClass") return eachOtherWithClassStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "lookTopTakeOne") return lookTopTakeOneStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "drawPlayIfType") return drawPlayIfTypeStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "drawUntilHandSize") {
+        // `self` draws until their hand holds `params.size` cards; nothing if it already does.
+        state.stack.pop();
+        const short = (effect.params!.size as number) - playerState(state, frame.self).hand.length;
+        if (short > 0) drawCards(defs, state, frame.self, short, events);
+        return;
+      }
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).
@@ -518,6 +512,93 @@ function pullAgainIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFra
 }
 
 /**
+ * The custom handler "stealThenPullSamePlayer": the controller picks another
+ * player with a hero or a card as a Decision, STEALs a hero of their choice
+ * from that player's party, then pulls a card at random from that same
+ * player's hand. A step with nothing to take is skipped.
+ */
+function stealThenPullSamePlayerStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const stealable = (id: PlayerId) => heroesMatching(defs, state, frame.self, { owner: "other" }).filter((c) => c.owner === id);
+  const hasSomething = (id: PlayerId) => stealable(id).length > 0 || playerState(state, id).hand.length > 0;
+  const from = playerRef(defs, state, frame, "from", { choose: "other" }, "Choose a player to steal a hero and pull a card from", events, hasSomething);
+  if (from === undefined) return;
+  if (from === null) {
+    state.stack.pop();
+    return;
+  }
+  if (frame.pc === 0) {
+    const picked = pickHero(defs, state, frame, "hero", frame.self, stealable(from), "Choose a hero to steal", events);
+    if (picked === undefined) return;
+    // The pull waits on this frame while the steal's passives run above it.
+    frame.pc = 1;
+    if (picked !== null) stealHero(defs, state, frame.self, from, picked.hero, events);
+    return;
+  }
+  state.stack.pop();
+  if (playerState(state, from).hand.length > 0) pullOne(state, frame.self, from, events);
+}
+
+/** The hero "destroyKeepItem" destroys: another player's, chosen by `self`. */
+const ANOTHER_PLAYERS_HERO: HeroFilter = { owner: "other", chosenBy: "self" };
+
+/**
+ * DESTROY a hero that `target` allows. Once it is picked, the destroyer's
+ * beforeHeroDestroyed passives run, then its owner's; the hero is destroyed
+ * only if it is still in the party it was picked from. With `keepItem` (the
+ * custom handler "destroyKeepItem"), its item goes to the destroyer's hand
+ * instead of the discard pile.
+ */
+function destroyStep(defs: CardIndex, state: GameState, frame: EffectFrame, target: HeroFilter, keepItem: boolean, events: GameEvent[]): void {
+  const candidates = heroesMatching(defs, state, frame.self, target);
+  const picked = pickHero(defs, state, frame, "hero", chooserOf(frame, target), candidates, "Choose a hero to destroy", events);
+  if (picked === undefined) return;
+  if (picked !== null && !("pickedFrom" in frame.bindings)) {
+    // Whose party the hero is picked from; the destroyer's beforeHeroDestroyed passives run first, then the owner's.
+    frame.bindings.pickedFrom = picked.owner;
+    const ctx = { target: picked.hero, owner: picked.owner, by: frame.self };
+    if (picked.owner !== frame.self) pushTriggers(defs, state, picked.owner, "beforeHeroDestroyed", ctx);
+    pushTriggers(defs, state, frame.self, "beforeHeroDestroyed", ctx);
+    return;
+  }
+  state.stack.pop();
+  // Only if it is still in the party it was picked from: a passive may have taken it.
+  const owner = frame.bindings.pickedFrom;
+  if (picked !== null && owner !== undefined && owner !== null && playerState(state, owner).party.some((h) => h.instanceId === picked.hero)) {
+    discardHero(defs, state, "HERO_DESTROYED", frame.self, owner, picked.hero, events, keepItem ? frame.self : undefined);
+  }
+}
+
+/** What the player pulled from by "pullThenVictimMayDraw" may do. */
+const DRAW_A_CARD: Effect = { op: "draw", who: "self", amount: 1 };
+
+/**
+ * The custom handler "pullThenVictimMayDraw": the controller pulls `count`
+ * cards at random from another player's hand, picked as a Decision among
+ * those with cards (all of it, if it has fewer). That player may then draw
+ * a card, a "you may" Decision of theirs.
+ */
+function pullThenVictimMayDrawStep(defs: CardIndex, state: GameState, frame: EffectFrame, count: number, events: GameEvent[]): void {
+  const from = playerRef(defs, state, frame, "from", { choose: "otherWithCards" }, `Choose a player to pull ${cards(count)} from`, events);
+  if (from === undefined) return;
+  if (from === null) {
+    state.stack.pop();
+    return;
+  }
+  if (frame.pc < count && playerState(state, from).hand.length > 0) {
+    pullOne(state, frame.self, from, events);
+    frame.pc++;
+    return;
+  }
+  if (!("draw" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: you may draw a card`;
+    ask(defs, state, frame, "draw", { player: from, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false, effect: DRAW_A_CARD }, events);
+    return;
+  }
+  state.stack.pop();
+  if (frame.bindings.draw === ACCEPT) drawCards(defs, state, from, 1, events);
+}
+
+/**
  * The custom handler "drawRevealThen": `self` draws `params.count` cards. If
  * any of them still in their hand is of the type `params.cardType` names,
  * they may reveal one, picked as a Decision when there are several, and then
@@ -565,6 +646,69 @@ function drawRevealThenStep(defs: CardIndex, state: GameState, frame: EffectFram
 }
 
 /**
+ * The custom handler "drawPlayIfType": `self` draws `params.count` cards. If
+ * any of them still in their hand is of the type `params.cardType` names and
+ * can be played, they may play one for free (a "you may" Decision, then one
+ * for which card when there are several, and one for an item's hero), as a
+ * playFromHand would. If they do, they draw `params.thenDraw` more cards, if
+ * set, once that play has resolved or been stopped by a Challenge.
+ */
+function drawPlayIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  const hand = playerState(state, frame.self).hand;
+  if (frame.pc === 0) {
+    // Draws land at the end of the hand; remembered by position, as bindings hold single cards.
+    const before = hand.length;
+    frame.pc = 1;
+    drawCards(defs, state, frame.self, params.count as number, events);
+    hand.slice(before).forEach((card, i) => (frame.bindings[`drawn${i}`] = card));
+    return;
+  }
+  if (frame.pc === 2) {
+    // The free play has resolved.
+    state.stack.pop();
+    if (params.thenDraw !== undefined) drawCards(defs, state, frame.self, params.thenDraw as number, events);
+    return;
+  }
+  const playDrawn: Extract<Effect, { op: "playFromHand" }> = { op: "playFromHand", who: "self", filter: { types: [params.cardType as CardType] }, free: true };
+  const drawn = Object.entries(frame.bindings)
+    .filter(([key, card]) => key.startsWith("drawn") && card != null)
+    .map(([, card]) => card!);
+  const plays = new Map([...playsFrom(defs, state, frame.self, playDrawn)].filter(([card]) => drawn.includes(card)));
+  if (!("play" in frame.bindings)) {
+    if (plays.size === 0) {
+      state.stack.pop();
+      return;
+    }
+    const prompt = `${sourceName(defs, state, frame)}: you may play a drawn ${params.cardType} card`;
+    ask(defs, state, frame, "play", { player: frame.self, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false, effect: playDrawn }, events);
+    return;
+  }
+  if (frame.bindings.play !== ACCEPT || plays.size === 0) {
+    state.stack.pop();
+    return;
+  }
+  if (!("card" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: choose a card to play`;
+    ask(defs, state, frame, "card", { player: frame.self, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: [...plays.keys()] }), discard: false }, events);
+    return;
+  }
+  const card = frame.bindings.card;
+  const play = card == null ? undefined : plays.get(card);
+  if (play === undefined) {
+    state.stack.pop();
+    return;
+  }
+  if (play.action === "PLAY_ITEM" && !("hero" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: choose a hero to equip`;
+    ask(defs, state, frame, "hero", { player: frame.self, kind: "chooseHero", prompt, options: decisionOptions(state, { cards: play.targets }), discard: false }, events);
+    return;
+  }
+  // The frame stays below the play, to draw more once it has resolved.
+  frame.pc = 2;
+  pushCardPlay(state, frame.self, card!, play.action, play.action === "PLAY_ITEM" ? frame.bindings.hero! : null);
+}
+
+/**
  * The custom handler "discardUpToThenDestroyEach": `self` discards up to
  * `params.max` cards, one at a time: a "you may" Decision, then a Decision
  * for which card. They stop when they decline, reach the max or run out of
@@ -597,6 +741,57 @@ function discardUpToThenDestroyEachStep(defs: CardIndex, state: GameState, frame
   }
   if (frame.pc === 0) state.stack.pop();
   else become(state, frame, { op: "sequence", steps: Array.from({ length: frame.pc }, () => DESTROY_A_HERO) });
+}
+
+/**
+ * The custom handler "lookTopTakeOne": `self` looks at the top
+ * `params.count` cards of the main deck and adds one to their hand, picked
+ * as a Decision. Then they put the others back on top in the order they
+ * pick, one Decision per card, the first picked on top. A deck short of
+ * `count` gets the discard pile shuffled under it, as a draw would; with
+ * still too few cards, they look at what there is.
+ */
+function lookTopTakeOneStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  const count = params.count as number;
+  if (frame.pc === 0) {
+    if (state.mainDeck.length < count) reshuffleDiscardPile(state, events);
+    // The cards stay in the deck until placed; remembered by position, as bindings hold single cards.
+    state.mainDeck.slice(0, count).forEach((card, i) => (frame.bindings[`look${i}`] = card));
+    frame.pc = 1;
+  }
+  const looked = Object.entries(frame.bindings)
+    .filter(([key, card]) => key.startsWith("look") && card != null && state.mainDeck.includes(card))
+    .map(([, card]) => card!);
+  if (frame.pc === 1) {
+    if (looked.length === 0) {
+      state.stack.pop();
+      return;
+    }
+    if (!("take" in frame.bindings)) {
+      const prompt = `${sourceName(defs, state, frame)}: choose a card to add to your hand`;
+      ask(defs, state, frame, "take", { player: frame.self, kind: "chooseCard", prompt, options: decisionOptions(state, { cards: looked }), discard: false }, events);
+      return;
+    }
+    frame.pc = 2;
+    const card = frame.bindings.take;
+    if (card != null && looked.includes(card)) {
+      state.mainDeck = state.mainDeck.filter((c) => c !== card);
+      playerState(state, frame.self).hand.push(card);
+      events.push({ type: "CARD_SEARCHED", player: frame.self, from: "mainDeck", card: { id: card, def: state.cards[card]! } });
+    }
+    return;
+  }
+  // The cards placed so far, the first on top.
+  const placed: CardInstanceId[] = [];
+  for (let i = 0; `top${i}` in frame.bindings; i++) placed.push(frame.bindings[`top${i}`]!);
+  const left = looked.filter((c) => !placed.includes(c));
+  if (left.length > 0) {
+    const prompt = `${sourceName(defs, state, frame)}: choose the card to put on top of the deck (${placed.length + 1} of ${placed.length + left.length})`;
+    ask(defs, state, frame, `top${placed.length}`, { player: frame.self, kind: "chooseCard", prompt, options: decisionOptions(state, { cards: left }), discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  state.mainDeck = [...placed, ...state.mainDeck.filter((c) => !placed.includes(c))];
 }
 
 /**

@@ -1,7 +1,7 @@
 import { CardLoadError, type Effect, type HeroFilter, type PlayerRef } from "@here-to-slay/cards";
 import { createRoomEngine, type GameEvent, type GameState } from "../src/index.js";
 import { describe, expect, it } from "vitest";
-import { answer, decision, defsWith, engineWith, equip, give, hand, inParty, leader, party, rollHero, start } from "./scenario.js";
+import { act, answer, awaiting, decision, defsWith, dice, engineWith, equip, give, hand, inParty, leader, party, passAll, passWindow, rollHero, start } from "./scenario.js";
 
 const steal = (target: Partial<HeroFilter> = {}, from: PlayerRef = { choose: "otherWithHeroes" }): Effect => ({
   op: "steal",
@@ -412,6 +412,120 @@ describe("custom handler pullAgainIfType", () => {
   });
 });
 
+describe("custom handler stealThenPullSamePlayer", () => {
+  const rob: Effect = { op: "custom", handler: "stealThenPullSamePlayer" };
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("the controller picks a player, steals a hero of their choice from them, then pulls a card from that same player", () => {
+    const e = engineWith({ rob });
+    const state = handOf(handOf(inParty(inParty(start(e), "p2", "hero_bard#0", "hero_fighter#0"), "p3", "hero_ranger#0"), "p2", "challenge#0"), "p3", "challenge#1");
+    let s = rollHero(e, state, "rob").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    s = answer(e, s, "p2").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_fighter#0"]);
+    const r = answer(e, s, "hero_fighter#0");
+    expect(r.events.map((ev) => ev.type)).toEqual(["HERO_STOLEN", "CARD_PULLED"]);
+    expect(r.events[1]).toMatchObject({ player: "p1", from: "p2", card: { id: "challenge#0" } });
+    expect(party(r.state, "p1").map((h) => h.instanceId)).toEqual(["hero_rob#0", "hero_fighter#0"]);
+    expect(hand(r.state, "p1")).toContain("challenge#0");
+    expect(hand(r.state, "p3")).toEqual(["challenge#1"]);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("does what it can: only steals from a player with no cards, only pulls from a player with no heroes", () => {
+    const e = engineWith({ rob });
+    // p2 has a hero and no cards; p3 has cards and no hero.
+    const state = handOf(handOf(inParty(start(e), "p2", "hero_bard#0"), "p2"), "p3", "challenge#1");
+    let s = rollHero(e, state, "rob").state;
+    expect(decision(s).options).toEqual([{ id: "p2" }, { id: "p3" }]);
+    const stole = answer(e, s, "p2");
+    expect(stole.events.map((ev) => ev.type)).toEqual(["HERO_STOLEN"]);
+
+    s = rollHero(e, state, "rob").state;
+    const pulled = answer(e, s, "p3");
+    expect(pulled.events.map((ev) => ev.type)).toEqual(["CARD_PULLED"]);
+    expect(pulled.events[0]).toMatchObject({ player: "p1", from: "p3" });
+    expect(party(pulled.state, "p2").map((h) => h.instanceId)).toEqual(["hero_bard#0"]);
+  });
+
+  it("does nothing when no other player has a hero or a card", () => {
+    const e = engineWith({ rob });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "rob");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});
+
+describe("custom handler pullThenVictimMayDraw", () => {
+  const raid = (params: Record<string, unknown> = { count: 2 }): Effect => ({ op: "custom", handler: "pullThenVictimMayDraw", params });
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("pulls params.count cards from the chosen player, who may then draw a card", () => {
+    const e = engineWith({ raid: raid() });
+    const state = handOf(start(e), "p2", "challenge#0", "challenge#1", "hero_bard#0");
+    let s = rollHero(e, state, "raid").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    const r = answer(e, s, "p2");
+    s = r.state;
+    expect(r.events.map((ev) => ev.type)).toEqual(["CARD_PULLED", "CARD_PULLED"]);
+    for (const ev of r.events) expect(ev).toMatchObject({ player: "p1", from: "p2" });
+    expect(hand(s, "p2")).toHaveLength(1);
+    expect(decision(s)).toMatchObject({ player: "p2", kind: "confirmOptional", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["decline", "accept"]);
+
+    const drew = answer(e, s, "accept");
+    expect(drew.events.map((ev) => ev.type)).toEqual(["CARD_DRAWN"]);
+    expect(drew.events[0]).toMatchObject({ player: "p2" });
+    expect(hand(drew.state, "p2")).toHaveLength(2);
+    expect(drew.state.pendingDecision).toBeNull();
+    expect(drew.state.phase).toEqual({ kind: "action" });
+
+    const declined = answer(e, s, "decline");
+    expect(declined.events).toEqual([]);
+    expect(hand(declined.state, "p2")).toHaveLength(1);
+    expect(declined.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("pulls what there is from a short hand, and still offers the draw", () => {
+    const e = engineWith({ raid: raid({ count: 3 }) });
+    const state = handOf(start(e), "p2", "challenge#0");
+    const r = answer(e, rollHero(e, state, "raid").state, "p2");
+    expect(r.events.map((ev) => ev.type)).toEqual(["CARD_PULLED"]);
+    expect(hand(r.state, "p2")).toEqual([]);
+    expect(decision(r.state)).toMatchObject({ player: "p2", kind: "confirmOptional" });
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ raid: raid() });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "raid");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("fails as the cards load when params.count isn't a whole number above 0", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ raid: effect }));
+    expect(load(raid())).not.toThrow();
+    expect(load(raid({ count: 0 }))).toThrow(/card "hero_raid": field "effect.params.count": must be a whole number above 0/);
+    expect(load({ op: "custom", handler: "pullThenVictimMayDraw" })).toThrow(CardLoadError);
+  });
+});
+
 describe("custom handler eachOtherDiscardsTakeOne", () => {
   const gather: Effect = { op: "custom", handler: "eachOtherDiscardsTakeOne" };
   /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
@@ -705,5 +819,304 @@ describe("custom handler eachOtherWithClass", () => {
     expect(load(withClass({ heroClass: "knight", then: "pull" }))).toThrow(/card "hero_press": field "effect.params.heroClass": must be one of/);
     expect(load(withClass({ heroClass: "fighter", then: "steal" }))).toThrow(/card "hero_press": field "effect.params.then": must be one of "discard", "pull"/);
     expect(load({ op: "custom", handler: "eachOtherWithClass" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler lookTopTakeOne", () => {
+  const lookTake = (params: Record<string, unknown> = { count: 3 }): Effect => ({ op: "custom", handler: "lookTopTakeOne", params });
+  /** The main deck is exactly `cards`, top first; the rest of it goes to the discard pile. */
+  const deckOf = (state: GameState, ...cards: string[]) => {
+    for (const p of state.players) p.hand = p.hand.filter((c) => !cards.includes(c));
+    state.discardPile = [...state.discardPile, ...state.mainDeck].filter((c) => !cards.includes(c));
+    state.mainDeck = [...cards];
+    return state;
+  };
+
+  it("the controller takes one of the top cards, then puts the others back on top in the order they pick", () => {
+    const e = engineWith({ scout: lookTake() });
+    const state = deckOf(start(e), "challenge#0", "hero_bard#0", "item_plain#0", "challenge#1");
+    let s = rollHero(e, state, "scout").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard", discard: false });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "hero_bard#0", "item_plain#0"]);
+    // Only the controller sees the cards they look at.
+    expect(e.getPlayerView(s, "p2").pendingDecision).toEqual({ player: "p1" });
+    let r = answer(e, s, "hero_bard#0");
+    expect(hand(r.state, "p1")).toContain("hero_bard#0");
+    expect(r.events).toContainEqual({ type: "CARD_SEARCHED", player: "p1", from: "mainDeck", card: { id: "hero_bard#0", def: "hero_bard" } });
+    expect(e.getPlayerEvents(r.events, "p2")).toContainEqual({ type: "CARD_SEARCHED", player: "p1", from: "mainDeck" });
+    s = r.state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCard" });
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "item_plain#0"]);
+    // The first card picked goes on top; the last needs no pick.
+    r = answer(e, s, "item_plain#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.mainDeck).toEqual(["item_plain#0", "challenge#0", "challenge#1"]);
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("looks at the number of cards params.count names", () => {
+    const e = engineWith({ scout: lookTake({ count: 2 }) });
+    const state = deckOf(start(e), "challenge#0", "hero_bard#0", "item_plain#0");
+    const s = rollHero(e, state, "scout").state;
+    expect(decision(s).options.map((o) => o.id).sort()).toEqual(["challenge#0", "hero_bard#0"]);
+    const r = answer(e, s, "challenge#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.mainDeck).toEqual(["hero_bard#0", "item_plain#0"]);
+  });
+
+  it("a short deck gets the discard pile shuffled under it, as a draw would", () => {
+    const e = engineWith({ scout: lookTake() });
+    const state = deckOf(start(e), "challenge#0");
+    // The hero that rolls goes into the party, not the deck.
+    const pile = state.discardPile.filter((c) => c !== "hero_scout#0");
+    const r0 = rollHero(e, state, "scout");
+    expect(r0.events.map((ev) => ev.type)).toContain("DECK_RESHUFFLED");
+    const s = r0.state;
+    const options = decision(s).options.map((o) => o.id);
+    expect(options).toHaveLength(3);
+    expect(options).toContain("challenge#0");
+    // The cards still in the deck stay on top.
+    expect(s.mainDeck[0]).toBe("challenge#0");
+    expect(s.discardPile).toEqual([]);
+    expect([...s.mainDeck].sort()).toEqual([...pile, "challenge#0"].sort());
+  });
+
+  it("with no reshuffle, looks at what the deck has, and nothing when it is empty", () => {
+    const e = engineWith({ scout: lookTake() });
+    let r = rollHero(e, deckOf(start(e, { reshuffleDiscardWhenDeckEmpty: false }), "challenge#0", "hero_bard#0"), "scout");
+    expect(decision(r.state).options.map((o) => o.id).sort()).toEqual(["challenge#0", "hero_bard#0"]);
+    r = answer(e, r.state, "challenge#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.mainDeck).toEqual(["hero_bard#0"]);
+
+    r = rollHero(e, deckOf(start(e, { reshuffleDiscardWhenDeckEmpty: false })), "scout");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("fails as the cards load when its params can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ scout: effect }));
+    expect(load(lookTake())).not.toThrow();
+    expect(load(lookTake({ count: 0 }))).toThrow(/card "hero_scout": field "effect.params.count": must be a whole number above 0/);
+    expect(load({ op: "custom", handler: "lookTopTakeOne" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler drawPlayIfType", () => {
+  const drawPlay = (params: Record<string, unknown> = { count: 2, cardType: "item" }): Effect => ({ op: "custom", handler: "drawPlayIfType", params });
+  const MAGIC = { id: "magic_plain", type: "magic", name: "Plain magic", text: "", copies: 1, effect: { op: "draw", who: "self", amount: 1 } };
+  const withEffect = (params?: Record<string, unknown>) => engineWith({ quick: drawPlay(params) }, 0, [MAGIC]);
+  /** The main deck starts with `cards`, taken from wherever they are. */
+  const deckTop = (state: GameState, ...cards: string[]) => {
+    for (const p of state.players) p.hand = p.hand.filter((c) => !cards.includes(c));
+    state.discardPile = state.discardPile.filter((c) => !cards.includes(c));
+    state.mainDeck = [...cards, ...state.mainDeck.filter((c) => !cards.includes(c))];
+    return state;
+  };
+  const drawn = (events: GameEvent[]) => events.filter((ev) => ev.type === "CARD_DRAWN");
+
+  it("draws, then the controller may play a drawn card of the named type for free, open to a Challenge", () => {
+    const e = withEffect();
+    const state = deckTop(start(e), "hero_bard#0", "item_plain#0");
+    const r0 = rollHero(e, state, "quick");
+    expect(drawn(r0.events)).toHaveLength(2);
+    let s = r0.state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+
+    // The only drawn item, and the only hero it can go on, need no pick.
+    const r = answer(e, s, "accept");
+    expect(r.events).toContainEqual({ type: "CHALLENGE_WINDOW_OPENED", player: "p1", card: { id: "item_plain#0", def: "item_plain" } });
+    s = passAll(e, r.state).state;
+    expect(party(s, "p1").find((h) => h.instanceId === "hero_quick#0")?.equippedItem).toBe("item_plain#0");
+    expect(hand(s, "p1")).toContain("hero_bard#0");
+    // 3 AP, 1 spent on the roll and none on the free play.
+    expect(s.actionPoints).toBe(2);
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("declining plays nothing and keeps the card in hand", () => {
+    const e = withEffect();
+    const state = deckTop(start(e), "hero_bard#0", "item_plain#0");
+    const r = answer(e, rollHero(e, state, "quick").state, "decline");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(hand(r.state, "p1")).toContain("item_plain#0");
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("with several drawn cards of the type, the controller picks which, then the hero an item goes on", () => {
+    const e = withEffect();
+    const state = inParty(deckTop(start(e), "item_plain#0", "item_plain#1"), "p1", "hero_bard#0");
+    let s = answer(e, rollHero(e, state, "quick").state, "accept").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseCardFromHand", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["item_plain#0", "item_plain#1"]);
+    s = answer(e, s, "item_plain#1").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero" });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_quick#0"]);
+    s = passAll(e, answer(e, s, "hero_bard#0").state).state;
+    expect(party(s, "p1").find((h) => h.instanceId === "hero_bard#0")?.equippedItem).toBe("item_plain#1");
+    expect(hand(s, "p1")).toContain("item_plain#0");
+  });
+
+  it("asks nothing when no drawn card is of the type, even if one already in hand is", () => {
+    const e = withEffect();
+    const state = give(deckTop(start(e), "hero_bard#0", "challenge#0"), "p1", "item_plain#0");
+    const r = rollHero(e, state, "quick");
+    expect(drawn(r.events)).toHaveLength(2);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(hand(r.state, "p1")).toContain("item_plain#0");
+  });
+
+  it("asks nothing when the drawn card can't be played, as an item with no hero to go on", () => {
+    const e = withEffect();
+    const state = equip(inParty(deckTop(start(e), "item_plain#0", "challenge#0"), "p1", "hero_quick#0"), "hero_quick#0", "item_plain#1");
+    // Rolled by hand: rollHero would put the hero back in the party without its item.
+    const r = passAll(e, act(e, dice(state, 4, 3), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_quick#0" }).state);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(hand(r.state, "p1")).toContain("item_plain#0");
+  });
+
+  it("with params.thenDraw, draws that many more once the played card resolves", () => {
+    const e = withEffect({ count: 1, cardType: "magic", thenDraw: 1 });
+    const state = deckTop(start(e), "magic_plain#0", "challenge#0", "hero_bard#0");
+    const asked = rollHero(e, state, "quick");
+    expect(drawn(asked.events)).toHaveLength(1);
+    const r = passAll(e, answer(e, asked.state, "accept").state);
+    expect(r.events.filter((ev) => ev.type === "MAGIC_PLAYED" || ev.type === "CARD_DRAWN").map((ev) => ev.type)).toEqual([
+      "MAGIC_PLAYED",
+      "CARD_DRAWN",
+      "CARD_DRAWN",
+    ]);
+    expect(hand(r.state, "p1")).toEqual(expect.arrayContaining(["challenge#0", "hero_bard#0"]));
+    expect(r.state.discardPile).toContain("magic_plain#0");
+  });
+
+  it("with params.thenDraw, declining draws nothing more", () => {
+    const e = withEffect({ count: 1, cardType: "magic", thenDraw: 1 });
+    const state = deckTop(start(e), "magic_plain#0", "challenge#0");
+    const r = answer(e, rollHero(e, state, "quick").state, "decline");
+    expect(drawn(r.events)).toHaveLength(0);
+    expect(hand(r.state, "p1")).toContain("magic_plain#0");
+    expect(hand(r.state, "p1")).not.toContain("challenge#0");
+  });
+
+  it("with params.thenDraw, still draws when a Challenge stops the played card", () => {
+    const e = withEffect({ count: 1, cardType: "magic", thenDraw: 1 });
+    const state = give(deckTop(start(e), "magic_plain#0", "hero_bard#0"), "p2", "challenge#0");
+    const rolled = act(e, dice(inParty(state, "p1", "hero_quick#0"), 4, 3), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_quick#0" });
+    const asked = passWindow(e, rolled.state).state;
+    const played = answer(e, asked, "accept").state;
+    expect(awaiting(e, played)).toEqual(["p2", "p3"]);
+    const challenged = act(e, dice(played, 6, 6, 1, 1), { type: "PLAY_CHALLENGE", player: "p2", card: "challenge#0" }).state;
+    const r = passAll(e, challenged);
+    expect(r.events).toContainEqual(expect.objectContaining({ type: "CHALLENGE_RESOLVED", succeeded: true }));
+    expect(r.events.map((ev) => ev.type)).not.toContain("MAGIC_PLAYED");
+    expect(hand(r.state, "p1")).toContain("hero_bard#0");
+  });
+
+  it("fails as the cards load when its params can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ quick: effect }));
+    expect(load(drawPlay())).not.toThrow();
+    expect(load(drawPlay({ count: 1, cardType: "magic", thenDraw: 1 }))).not.toThrow();
+    expect(load(drawPlay({ count: 0, cardType: "item" }))).toThrow(/card "hero_quick": field "effect.params.count": must be a whole number above 0/);
+    expect(load(drawPlay({ count: 1, cardType: "items" }))).toThrow(/card "hero_quick": field "effect.params.cardType"/);
+    expect(load(drawPlay({ count: 1, cardType: "item", thenDraw: 0 }))).toThrow(/card "hero_quick": field "effect.params.thenDraw": must be a whole number above 0/);
+    expect(load({ op: "custom", handler: "drawPlayIfType" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler drawUntilHandSize", () => {
+  const drawUntil = (params: Record<string, unknown> = { size: 7 }): Effect => ({ op: "custom", handler: "drawUntilHandSize", params });
+  const withEffect = (params?: Record<string, unknown>) => engineWith({ quick: drawUntil(params) });
+  const drawn = (events: GameEvent[]) => events.filter((ev) => ev.type === "CARD_DRAWN");
+  /** p1's hand keeps only its first `size` cards; the rest go under the main deck. */
+  const handOf = (state: GameState, size: number) => {
+    const p = state.players.find((pl) => pl.id === "p1")!;
+    state.mainDeck = [...state.mainDeck, ...p.hand.slice(size)];
+    p.hand = p.hand.slice(0, size);
+    return state;
+  };
+
+  it("draws until the controller's hand holds params.size cards, with no Decision", () => {
+    const e = withEffect();
+    const r = rollHero(e, handOf(start(e), 3), "quick");
+    expect(drawn(r.events)).toHaveLength(4);
+    expect(hand(r.state, "p1")).toHaveLength(7);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("draws nothing when the hand already holds params.size cards or more", () => {
+    const e = withEffect({ size: 2 });
+    const r = rollHero(e, handOf(start(e), 3), "quick");
+    expect(drawn(r.events)).toHaveLength(0);
+    expect(hand(r.state, "p1")).toHaveLength(3);
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("with too few cards left to draw, draws what there is", () => {
+    const e = withEffect();
+    const state = handOf(start(e), 1);
+    state.mainDeck = state.mainDeck.slice(0, 2);
+    state.discardPile = [];
+    const r = rollHero(e, state, "quick");
+    expect(drawn(r.events)).toHaveLength(2);
+    expect(hand(r.state, "p1")).toHaveLength(3);
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("fails as the cards load when its params can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ quick: effect }));
+    expect(load(drawUntil())).not.toThrow();
+    expect(load(drawUntil({ size: 0 }))).toThrow(/card "hero_quick": field "effect.params.size": must be a whole number above 0/);
+    expect(load(drawUntil({ size: 2.5 }))).toThrow(/card "hero_quick": field "effect.params.size": must be a whole number above 0/);
+    expect(load({ op: "custom", handler: "drawUntilHandSize" })).toThrow(CardLoadError);
+  });
+});
+
+describe("custom handler destroyKeepItem", () => {
+  const plunder: Effect = { op: "custom", handler: "destroyKeepItem" };
+
+  it("destroys another player's hero, chosen by the controller; its item goes to the controller's hand", () => {
+    const e = engineWith({ plunder });
+    const state = equip(inParty(inParty(start(e), "p2", "hero_bard#0"), "p3", "hero_fighter#0"), "hero_fighter#0", "item_plain#0");
+    const s = rollHero(e, state, "plunder").state;
+    const d = decision(s);
+    expect(d).toMatchObject({ player: "p1", kind: "chooseHero", prompt: "Choose a hero to destroy", discard: false });
+    expect(d.options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_fighter#0"]);
+
+    const before = s.discardPile.length;
+    const r = answer(e, s, "hero_fighter#0");
+    expect(r.events).toEqual([
+      {
+        type: "HERO_DESTROYED",
+        player: "p1",
+        owner: "p3",
+        hero: { id: "hero_fighter#0", def: "hero_fighter" },
+        item: { id: "item_plain#0", def: "item_plain" },
+        itemTo: "p1",
+      },
+    ]);
+    expect(party(r.state, "p3")).toEqual([]);
+    expect(r.state.discardPile.slice(before)).toEqual(["hero_fighter#0"]);
+    expect(hand(r.state, "p1")).toContain("item_plain#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("destroys a hero with no item like a plain destroy", () => {
+    const e = engineWith({ plunder });
+    const state = inParty(start(e), "p2", "hero_bard#0");
+    const handBefore = hand(state, "p1").length;
+    const r = rollHero(e, state, "plunder");
+    expect(r.events.at(-1)).toEqual({ type: "HERO_DESTROYED", player: "p1", owner: "p2", hero: { id: "hero_bard#0", def: "hero_bard" }, item: null });
+    expect(r.state.discardPile.at(-1)).toBe("hero_bard#0");
+    expect(hand(r.state, "p1")).toHaveLength(handBefore);
+  });
+
+  it("does nothing when no other player has a hero", () => {
+    const e = engineWith({ plunder });
+    const r = rollHero(e, start(e), "plunder");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
   });
 });
