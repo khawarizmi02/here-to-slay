@@ -524,6 +524,54 @@ describe("custom handler stealThenRollIt", () => {
   });
 });
 
+describe("custom handler stealAndSwapSelf", () => {
+  const swap: Effect = { op: "custom", handler: "stealAndSwapSelf" };
+  const ids = (s: GameState, player: string) => party(s, player).map((h) => h.instanceId);
+
+  it("the controller steals a hero of their choice from a player they choose, then this hero moves to that player's party", () => {
+    const e = engineWith({ swap });
+    const state = inParty(inParty(start(e), "p2", "hero_fighter#0", "hero_bard#0"), "p3", "hero_ranger#0");
+    let s = rollHero(e, state, "swap").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    s = answer(e, s, "p2").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_fighter#0"]);
+    const r = answer(e, s, "hero_bard#0");
+    expect(r.events).toEqual([
+      { type: "HERO_STOLEN", player: "p1", from: "p2", hero: { id: "hero_bard#0", def: "hero_bard" }, item: null },
+      { type: "HERO_MOVED", player: "p1", to: "p2", hero: { id: "hero_swap#0", def: "hero_swap" }, item: null },
+    ]);
+    expect(ids(r.state, "p1")).toEqual(["hero_bard#0"]);
+    expect(ids(r.state, "p2")).toEqual(["hero_fighter#0", "hero_swap#0"]);
+    // It keeps its roll flag (rollFlagFollowsHero), so its new owner can't roll it again this turn.
+    expect(party(r.state, "p2")[1]!.rolledThisTurn).toBe(true);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("this hero takes its item with it", () => {
+    const e = engineWith({ swap });
+    const state = equip(inParty(inParty(start(e), "p1", "hero_swap#0"), "p2", "hero_fighter#0"), "hero_swap#0", "item_plain#0");
+    const r = roll(e, dice(state, 4, 3), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_swap#0" });
+    expect(r.events.at(-1)).toMatchObject({ type: "HERO_MOVED", player: "p1", to: "p2", item: { id: "item_plain#0" } });
+    expect(party(r.state, "p2").find((h) => h.instanceId === "hero_swap#0")!.equippedItem).toBe("item_plain#0");
+  });
+
+  it("skips a protected party, and does nothing when no other player has a hero to steal", () => {
+    const e = engineWith({ swap });
+    const state = inParty(inParty(start(e), "p2", "hero_fighter#0"), "p3", "hero_ranger#0");
+    state.players.find((p) => p.id === "p2")!.protectedFrom.push("steal");
+    // Only p3 can be stolen from: no Decision.
+    const r = rollHero(e, state, "swap");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "HERO_STOLEN", "HERO_MOVED"]);
+    expect(ids(r.state, "p3")).toEqual(["hero_swap#0"]);
+
+    const none = rollHero(e, start(e), "swap");
+    expect(none.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(ids(none.state, "p1")).toEqual(["hero_swap#0"]);
+  });
+});
+
 describe("custom handler pullThenVictimMayDraw", () => {
   const raid = (params: Record<string, unknown> = { count: 2 }): Effect => ({ op: "custom", handler: "pullThenVictimMayDraw", params });
   /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */

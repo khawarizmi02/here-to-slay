@@ -54,6 +54,22 @@ export function stealHero(defs: CardIndex, state: GameState, to: PlayerId, from:
 }
 
 /**
+ * `hero` moves from `from`'s party to `to`'s without being stolen (the custom
+ * handler "stealAndSwapSelf", §5.5). Its item always comes with it, and its
+ * roll flag as the config says (§3.5). `from`'s onHeroLeaveParty passives
+ * run, then `to`'s onHeroEnterParty passives.
+ */
+export function moveHero(defs: CardIndex, state: GameState, from: PlayerId, to: PlayerId, hero: CardInstanceId, events: GameEvent[]): void {
+  const ctx = { heroClass: heroClass(defs, state, hero) };
+  const moved = removeHero(state, from, hero);
+  if (!state.config.rollFlagFollowsHero) moved.rolledThisTurn = false;
+  playerState(state, to).party.push(moved);
+  events.push({ type: "HERO_MOVED", player: from, to, hero: view(state, hero), item: moved.equippedItem === null ? null : view(state, moved.equippedItem) });
+  pushTriggers(defs, state, to, "onHeroEnterParty", ctx);
+  pushTriggers(defs, state, from, "onHeroLeaveParty", { ...ctx, target: hero, owner: from, how: "moved" });
+}
+
+/**
  * DESTROY or SACRIFICE (§3.8): `hero` leaves `owner`'s party for the discard
  * pile, and its item goes too, the item on top, unless `itemTo` names the
  * player whose hand it goes to instead. `owner`'s onHeroLeaveParty passives

@@ -107,7 +107,7 @@ export interface HookContext {
   target?: CardInstanceId;
   owner?: PlayerId;
   /** onHeroLeaveParty: how the hero left. */
-  how?: "destroyed" | "sacrificed" | "stolen";
+  how?: "destroyed" | "sacrificed" | "stolen" | "moved";
   /** afterRoll on a hero roll: whether it succeeded. */
   succeeded?: boolean;
 }
@@ -375,6 +375,8 @@ export type GameEvent =
   | { type: "MAGIC_DISCARDED"; player: PlayerId; card: CardView }
   /** `player` took `hero` from `from`'s party into their own; `item` is the item that came with it. */
   | { type: "HERO_STOLEN"; player: PlayerId; from: PlayerId; hero: CardView; item: CardView | null }
+  /** `hero` left `player`'s party for `to`'s by `player`'s own effect, not a steal; `item` is the item that went with it. */
+  | { type: "HERO_MOVED"; player: PlayerId; to: PlayerId; hero: CardView; item: CardView | null }
   /** `player` destroyed `owner`'s hero: it and its `item` went to the discard pile, or the item to `itemTo`'s hand when that is set. */
   | { type: "HERO_DESTROYED"; player: PlayerId; owner: PlayerId; hero: CardView; item: CardView | null; itemTo?: PlayerId }
   /** `player` sacrificed their own hero: it and its `item` went to the discard pile. */

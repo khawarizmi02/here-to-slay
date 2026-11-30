@@ -39,6 +39,8 @@ export function logLine(event: GameEvent, view: PlayerView, cards: CardLookup): 
       return null;
     case "HERO_STOLEN":
       return `${who(event.player)} stole ${cards.name(event.hero)} from ${nameIn(view, event.from)}`;
+    case "HERO_MOVED":
+      return `${cards.name(event.hero)} moved from ${whose(event.player)} party to ${whose(event.to)}`;
     case "HERO_DESTROYED":
       return `${who(event.player)} destroyed ${whose(event.owner)} ${cards.name(event.hero)}`;
     case "HERO_SACRIFICED":
