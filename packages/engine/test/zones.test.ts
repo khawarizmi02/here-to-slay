@@ -465,6 +465,65 @@ describe("custom handler stealThenPullSamePlayer", () => {
   });
 });
 
+describe("custom handler stealThenRollIt", () => {
+  const nab: Effect = { op: "custom", handler: "stealThenRollIt" };
+  const drawTwo: Effect = { op: "draw", who: "self", amount: 2 };
+
+  it("the controller steals a hero of their choice, then rolls for it at once, spending no action point", () => {
+    const e = engineWith({ nab, drawer: drawTwo });
+    const state = inParty(inParty(start(e), "p2", "hero_drawer#0", "hero_bard#0"), "p3", "hero_ranger#0");
+    let s = rollHero(e, state, "nab").state;
+    const ap = s.actionPoints;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    s = answer(e, s, "p2").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "chooseHero", discard: false });
+    expect(decision(s).options.map((o) => o.id)).toEqual(["hero_bard#0", "hero_drawer#0"]);
+    const handBefore = hand(s, "p1").length;
+    const r = passAll(e, answer(e, dice(s, 4, 3), "hero_drawer#0").state);
+    expect(party(r.state, "p1").map((h) => h.instanceId)).toEqual(["hero_nab#0", "hero_drawer#0"]);
+    expect(party(r.state, "p1")[1]!.rolledThisTurn).toBe(true);
+    expect(r.events.map((ev) => ev.type)).toEqual(["ROLL_RESOLVED", "CARD_DRAWN", "CARD_DRAWN"]);
+    expect(r.events[0]).toMatchObject({ rollKind: "heroEffect", hero: { id: "hero_drawer#0" }, succeeded: true });
+    expect(hand(r.state, "p1").length).toBe(handBefore + 2);
+    expect(r.state.actionPoints).toBe(ap);
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("a failed roll uses the stolen hero's roll and does nothing more", () => {
+    const e = engineWith({ nab, drawer: drawTwo });
+    const state = inParty(start(e), "p2", "hero_drawer#0");
+    const handBefore = hand(state, "p1").length;
+    // Only one hero to steal: no Decision. Its roll of 2 fails.
+    const s = roll(e, dice(inParty(state, "p1", "hero_nab#0"), 4, 3, 1, 1), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_nab#0" }).state;
+    expect(s.pendingDecision).toBeNull();
+    expect(party(s, "p1").map((h) => h.instanceId)).toEqual(["hero_nab#0", "hero_drawer#0"]);
+    expect(hand(s, "p1").length).toBe(handBefore);
+    expect(party(s, "p1")[1]!.rolledThisTurn).toBe(true);
+  });
+
+  it("can't roll a stolen hero that already rolled this turn, unless rollFlagFollowsHero is off", () => {
+    const e = engineWith({ nab, drawer: drawTwo });
+    const rolled = inParty(start(e), "p2", "hero_drawer#0");
+    party(rolled, "p2")[0]!.rolledThisTurn = true;
+    const r = rollHero(e, rolled, "nab");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "HERO_STOLEN"]);
+    expect(party(r.state, "p1").map((h) => h.instanceId)).toEqual(["hero_nab#0", "hero_drawer#0"]);
+
+    const reset = inParty(start(e, { rollFlagFollowsHero: false }), "p2", "hero_drawer#0");
+    party(reset, "p2")[0]!.rolledThisTurn = true;
+    const again = roll(e, dice(inParty(reset, "p1", "hero_nab#0"), 4, 3, 1, 1), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_nab#0" });
+    expect(again.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "HERO_STOLEN", "DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(again.events[3]).toMatchObject({ rollKind: "heroEffect", hero: { id: "hero_drawer#0" } });
+  });
+
+  it("does nothing when no other player has a hero", () => {
+    const e = engineWith({ nab });
+    const r = rollHero(e, start(e), "nab");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});
+
 describe("custom handler pullThenVictimMayDraw", () => {
   const raid = (params: Record<string, unknown> = { count: 2 }): Effect => ({ op: "custom", handler: "pullThenVictimMayDraw", params });
   /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */

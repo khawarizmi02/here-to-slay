@@ -315,6 +315,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "pullAgainIfType") return pullAgainIfTypeStep(defs, state, frame, effect.params, events);
       if (effect.handler === "destroyKeepItem") return destroyStep(defs, state, frame, ANOTHER_PLAYERS_HERO, true, events);
       if (effect.handler === "stealThenPullSamePlayer") return stealThenPullSamePlayerStep(defs, state, frame, events);
+      if (effect.handler === "stealThenRollIt") return stealThenRollItStep(defs, state, frame, events);
       if (effect.handler === "pullThenVictimMayDraw") return pullThenVictimMayDrawStep(defs, state, frame, effect.params!.count as number, events);
       if (effect.handler === "pullThenDiscardOneOfThem") return pullThenDiscardOneOfThemStep(defs, state, frame, effect.params!.count as number, events);
       if (effect.handler === "eachOtherDiscardsTakeOne") return eachOtherDiscardsTakeOneStep(defs, state, frame, events);
@@ -617,6 +618,34 @@ function stealThenPullSamePlayerStep(defs: CardIndex, state: GameState, frame: E
   }
   state.stack.pop();
   if (playerState(state, from).hand.length > 0) pullOne(state, frame.self, from, events);
+}
+
+/**
+ * The custom handler "stealThenRollIt": the controller STEALs a hero of their
+ * choice from another player, the player and the hero each a Decision, then
+ * once the steal's passives have run rolls for that hero, spending no action
+ * point, if it is still in their party and hasn't rolled this turn.
+ */
+function stealThenRollItStep(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  if (frame.pc === 0) {
+    const fits = unprotected(state, heroesMatching(defs, state, frame.self, { owner: "other" }), "steal");
+    const hasFit = (id: PlayerId) => fits.some((c) => c.owner === id);
+    const from = playerRef(defs, state, frame, "from", { choose: "other" }, "Choose a player to steal a hero from", events, hasFit);
+    if (from === undefined) return;
+    const picked = pickHero(defs, state, frame, "hero", frame.self, fits.filter((c) => c.owner === from), "Choose a hero to steal", events);
+    if (picked === undefined) return;
+    if (picked === null) {
+      state.stack.pop();
+      return;
+    }
+    // The roll waits on this frame while the steal's passives run above it.
+    frame.pc = 1;
+    stealHero(defs, state, frame.self, picked.owner, picked.hero, events);
+    return;
+  }
+  state.stack.pop();
+  const hero = frame.bindings.hero!;
+  if (rollableHeroes(state, frame.self).includes(hero)) startHeroRoll(state, frame.self, hero);
 }
 
 /** The hero "destroyKeepItem" destroys: another player's, chosen by `self`. */
