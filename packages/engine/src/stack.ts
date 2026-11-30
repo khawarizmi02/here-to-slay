@@ -336,6 +336,13 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "eachOtherWithClass") return eachOtherWithClassStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "lookTopTakeOne") return lookTopTakeOneStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "drawPlayIfType") return drawPlayIfTypeStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "drawUntilHandSize") {
+        // `self` draws until their hand holds `params.size` cards; nothing if it already does.
+        state.stack.pop();
+        const short = (effect.params!.size as number) - playerState(state, frame.self).hand.length;
+        if (short > 0) drawCards(defs, state, frame.self, short, events);
+        return;
+      }
       // A passive's handler, checked as the cards loaded.
       if (frame.hook !== undefined) return passiveHandler(effect.handler)(defs, state, frame, events);
       // Any other handler the engine doesn't know does nothing (§5.5).

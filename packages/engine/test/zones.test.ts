@@ -909,3 +909,52 @@ describe("custom handler drawPlayIfType", () => {
     expect(load({ op: "custom", handler: "drawPlayIfType" })).toThrow(CardLoadError);
   });
 });
+
+describe("custom handler drawUntilHandSize", () => {
+  const drawUntil = (params: Record<string, unknown> = { size: 7 }): Effect => ({ op: "custom", handler: "drawUntilHandSize", params });
+  const withEffect = (params?: Record<string, unknown>) => engineWith({ quick: drawUntil(params) });
+  const drawn = (events: GameEvent[]) => events.filter((ev) => ev.type === "CARD_DRAWN");
+  /** p1's hand keeps only its first `size` cards; the rest go under the main deck. */
+  const handOf = (state: GameState, size: number) => {
+    const p = state.players.find((pl) => pl.id === "p1")!;
+    state.mainDeck = [...state.mainDeck, ...p.hand.slice(size)];
+    p.hand = p.hand.slice(0, size);
+    return state;
+  };
+
+  it("draws until the controller's hand holds params.size cards, with no Decision", () => {
+    const e = withEffect();
+    const r = rollHero(e, handOf(start(e), 3), "quick");
+    expect(drawn(r.events)).toHaveLength(4);
+    expect(hand(r.state, "p1")).toHaveLength(7);
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("draws nothing when the hand already holds params.size cards or more", () => {
+    const e = withEffect({ size: 2 });
+    const r = rollHero(e, handOf(start(e), 3), "quick");
+    expect(drawn(r.events)).toHaveLength(0);
+    expect(hand(r.state, "p1")).toHaveLength(3);
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("with too few cards left to draw, draws what there is", () => {
+    const e = withEffect();
+    const state = handOf(start(e), 1);
+    state.mainDeck = state.mainDeck.slice(0, 2);
+    state.discardPile = [];
+    const r = rollHero(e, state, "quick");
+    expect(drawn(r.events)).toHaveLength(2);
+    expect(hand(r.state, "p1")).toHaveLength(3);
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("fails as the cards load when its params can't run", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ quick: effect }));
+    expect(load(drawUntil())).not.toThrow();
+    expect(load(drawUntil({ size: 0 }))).toThrow(/card "hero_quick": field "effect.params.size": must be a whole number above 0/);
+    expect(load(drawUntil({ size: 2.5 }))).toThrow(/card "hero_quick": field "effect.params.size": must be a whole number above 0/);
+    expect(load({ op: "custom", handler: "drawUntilHandSize" })).toThrow(CardLoadError);
+  });
+});
