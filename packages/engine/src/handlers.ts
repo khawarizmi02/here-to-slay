@@ -117,6 +117,8 @@ const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unk
       : [`field "${path}.params.against": must be one of ${PROTECT_AGAINST.map((a) => `"${a}"`).join(", ")}`]),
     ...(params.until === undefined || params.until === "nextTurn" ? [] : [`field "${path}.params.until": must be "nextTurn"`]),
   ],
+  cannotBeChallenged: (params, path) =>
+    params.until === undefined || params.until === "endOfTurn" ? [] : [`field "${path}.params.until": must be "endOfTurn"`],
 };
 
 /** What `protectParty` can keep a party's heroes safe from, by its `params.against`. */

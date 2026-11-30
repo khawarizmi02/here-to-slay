@@ -26,6 +26,8 @@ export interface PlayerState {
   slainMonsters: CardInstanceId[];
   /** What the heroes in this party can't be hit by until this player's next turn starts (`protectParty`, §5.5). */
   protectedFrom: ProtectAgainst[];
+  /** Whether cards this player plays open no Challenge Window until the turn ends (`cannotBeChallenged`, §5.5). */
+  unchallengeable: boolean;
 }
 
 /** What `protectParty` keeps a party's heroes safe from. */

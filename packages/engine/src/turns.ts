@@ -59,7 +59,8 @@ export function discardAndRedraw(defs: CardIndex, state: GameState, player: Play
  * hero in play, then start-of-turn passives, then the optional free draw
  * (`drawAtStartOfTurn`). A hero rolls only on its owner's turn, so resetting
  * them all leaves a hero stolen mid-turn with the flag it had for that turn.
- * Any protection `player` put on their party ends.
+ * Any protection `player` put on their party ends, and every player's cards
+ * can be challenged again.
  */
 export function startTurn(defs: CardIndex, state: GameState, player: PlayerId, events: GameEvent[]): void {
   state.activePlayer = player;
@@ -67,6 +68,8 @@ export function startTurn(defs: CardIndex, state: GameState, player: PlayerId, e
   for (const p of state.players) for (const hero of p.party) hero.rolledThisTurn = false;
   // A party protected "until your next turn" is open again (`protectParty`).
   playerState(state, player).protectedFrom = [];
+  // A turn's `cannotBeChallenged` ends with that turn.
+  for (const p of state.players) p.unchallengeable = false;
   state.phase = { kind: "action" };
   events.push({ type: "TURN_STARTED", player, turnNumber: state.turnNumber });
   state.stack.push({ kind: "turn", step: "startDraw" });

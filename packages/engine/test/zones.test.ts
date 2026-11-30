@@ -1433,3 +1433,38 @@ describe("custom handler returnCursedItem", () => {
     expect(party(r.state, "p2")[0]!.equippedItem).toBe("cursed_a#0");
   });
 });
+
+describe("custom handler cannotBeChallenged", () => {
+  const unchallengeable = (until: unknown = "endOfTurn"): Effect => ({ op: "custom", handler: "cannotBeChallenged", params: { until } });
+  const endTurn = (e: ReturnType<typeof engineWith>, state: GameState) => act(e, state, { type: "END_TURN", player: state.activePlayer }).state;
+
+  it("for the rest of the controller's turn, cards they play open no Challenge Window, even with Challenges in other hands", () => {
+    const e = engineWith({ steady: unchallengeable() });
+    const r = rollHero(e, give(start(e, { freeRollOnHeroPlay: false }), "p2", "challenge#0"), "steady");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+
+    const played = act(e, give(r.state, "p1", "hero_bard#0"), { type: "PLAY_HERO", player: "p1", card: "hero_bard#0" });
+    expect(played.events).toEqual([{ type: "HERO_PLAYED", player: "p1", card: { id: "hero_bard#0", def: "hero_bard" } }]);
+    expect(party(played.state, "p1").map((h) => h.instanceId)).toContain("hero_bard#0");
+    expect(e.getLegalActions(played.state, "p2")).toEqual([]);
+  });
+
+  it("ends with the turn: other players' cards stay open to Challenges, and the controller's are again from their next turn", () => {
+    const e = engineWith({ steady: unchallengeable() });
+    let s = endTurn(e, rollHero(e, start(e, { freeRollOnHeroPlay: false }), "steady").state);
+    const other = act(e, give(s, "p2", "hero_bard#0"), { type: "PLAY_HERO", player: "p2", card: "hero_bard#0" });
+    expect(other.events.map((ev) => ev.type)).toEqual(["CHALLENGE_WINDOW_OPENED"]);
+    s = endTurn(e, endTurn(e, passAll(e, other.state).state));
+    expect(s.activePlayer).toBe("p1");
+    const mine = act(e, give(s, "p1", "hero_ranger#0"), { type: "PLAY_HERO", player: "p1", card: "hero_ranger#0" });
+    expect(mine.events.map((ev) => ev.type)).toEqual(["CHALLENGE_WINDOW_OPENED"]);
+  });
+
+  it("fails as the cards load when params.until is one it can't run with", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ steady: effect }));
+    expect(load(unchallengeable())).not.toThrow();
+    expect(load({ op: "custom", handler: "cannotBeChallenged" })).not.toThrow();
+    expect(load(unchallengeable("nextTurn"))).toThrow(/card "hero_steady": field "effect.params.until": must be "endOfTurn"/);
+  });
+});

@@ -334,6 +334,12 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
         if (!protectedFrom.includes(against)) protectedFrom.push(against);
         return;
       }
+      if (effect.handler === "cannotBeChallenged") {
+        // For the rest of the turn, cards `self` plays open no Challenge Window. No Decision.
+        state.stack.pop();
+        playerState(state, frame.self).unchallengeable = true;
+        return;
+      }
       if (effect.handler === "drawUntilHandSize") {
         // `self` draws until their hand holds `params.size` cards; nothing if it already does.
         state.stack.pop();

@@ -77,6 +77,7 @@ export function createGame(opts: CreateGameOptions): GameState {
     party: [],
     slainMonsters: [],
     protectedFrom: [],
+    unchallengeable: false,
   }));
 
   const state: GameState = {
