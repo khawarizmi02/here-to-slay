@@ -1241,3 +1241,78 @@ describe("custom handler pullThenDiscardOneOfThem", () => {
     expect(load({ op: "custom", handler: "pullThenDiscardOneOfThem" })).toThrow(CardLoadError);
   });
 });
+
+describe("custom handler pullPlayIfType", () => {
+  const pullPlay = (params: Record<string, unknown> = { cardType: "item" }): Effect => ({ op: "custom", handler: "pullPlayIfType", params });
+  /** `player`'s hand is exactly `cards`; what they held goes to the discard pile. */
+  const handOf = (state: GameState, player: string, ...cards: string[]) => {
+    const p = state.players.find((q) => q.id === player)!;
+    state.discardPile.push(...p.hand);
+    p.hand = [];
+    return give(state, player, ...cards);
+  };
+
+  it("pulls a card from the chosen player; if it is of the named type, the controller may play it for free, open to a Challenge", () => {
+    const e = engineWith({ grab: pullPlay() });
+    const state = handOf(handOf(start(e), "p2", "item_plain#0"), "p3", "challenge#0");
+    let s = rollHero(e, state, "grab").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "choosePlayer", options: [{ id: "p2" }, { id: "p3" }] });
+    const r0 = answer(e, s, "p2");
+    expect(r0.events).toContainEqual(expect.objectContaining({ type: "CARD_PULLED", player: "p1", from: "p2" }));
+    s = r0.state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+
+    // The only hero the item can go on needs no pick.
+    const r = answer(e, s, "accept");
+    expect(r.events).toContainEqual({ type: "CHALLENGE_WINDOW_OPENED", player: "p1", card: { id: "item_plain#0", def: "item_plain" } });
+    s = passAll(e, r.state).state;
+    expect(party(s, "p1").find((h) => h.instanceId === "hero_grab#0")?.equippedItem).toBe("item_plain#0");
+    // 3 AP, 1 spent on the roll and none on the free play.
+    expect(s.actionPoints).toBe(2);
+    expect(s.stack).toEqual([]);
+    expect(s.phase).toEqual({ kind: "action" });
+  });
+
+  it("declining keeps the pulled card in hand", () => {
+    const e = engineWith({ grab: pullPlay() });
+    const state = handOf(handOf(start(e), "p2", "item_plain#0"), "p3");
+    const r = answer(e, rollHero(e, state, "grab").state, "decline");
+    expect(hand(r.state, "p1")).toContain("item_plain#0");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("asks nothing when the pulled card isn't of the named type, even if one already in hand is", () => {
+    const e = engineWith({ grab: pullPlay() });
+    const state = give(handOf(handOf(start(e), "p2", "challenge#0"), "p3"), "p1", "item_plain#1");
+    const r = rollHero(e, state, "grab");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED", "CARD_PULLED"]);
+    expect(hand(r.state, "p1")).toEqual(expect.arrayContaining(["challenge#0", "item_plain#1"]));
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("checks the type the card names in its params", () => {
+    const e = engineWith({ grab: pullPlay({ cardType: "hero" }) });
+    const state = handOf(handOf(start(e), "p2", "hero_bard#0"), "p3");
+    let s = rollHero(e, state, "grab").state;
+    expect(decision(s)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    s = passAll(e, answer(e, s, "accept").state).state;
+    expect(party(s, "p1").map((h) => h.instanceId)).toContain("hero_bard#0");
+    expect(s.actionPoints).toBe(2);
+  });
+
+  it("does nothing when no other player has cards", () => {
+    const e = engineWith({ grab: pullPlay() });
+    const state = handOf(handOf(start(e), "p2"), "p3");
+    const r = rollHero(e, state, "grab");
+    expect(r.events.map((ev) => ev.type)).toEqual(["DICE_ROLLED", "ROLL_RESOLVED"]);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("fails as the cards load when params.cardType isn't a card type", () => {
+    const load = (effect: Effect) => () => createRoomEngine(defsWith({ grab: effect }));
+    expect(load(pullPlay())).not.toThrow();
+    expect(load(pullPlay({ cardType: "items" }))).toThrow(/card "hero_grab": field "effect.params.cardType": must be one of/);
+    expect(load({ op: "custom", handler: "pullPlayIfType" })).toThrow(CardLoadError);
+  });
+});

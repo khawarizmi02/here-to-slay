@@ -78,6 +78,7 @@ export function checkHandlers(defs: readonly CardDef[]): void {
  */
 const CUSTOM_HANDLER_PARAMS: Readonly<Record<string, (params: Record<string, unknown>, path: string) => string[]>> = {
   pullAgainIfType: (params, path) => cardTypeProblems(params, path),
+  pullPlayIfType: (params, path) => cardTypeProblems(params, path),
   drawRevealThen: (params, path) => [
     ...(Number.isInteger(params.count) && (params.count as number) > 0 ? [] : [`field "${path}.params.count": must be a whole number above 0`]),
     ...cardTypeProblems(params, path),

@@ -322,6 +322,7 @@ function effectStep(defs: CardIndex, state: GameState, frame: EffectFrame, event
       if (effect.handler === "eachOtherWithClass") return eachOtherWithClassStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "lookTopTakeOne") return lookTopTakeOneStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "drawPlayIfType") return drawPlayIfTypeStep(defs, state, frame, effect.params ?? {}, events);
+      if (effect.handler === "pullPlayIfType") return pullPlayIfTypeStep(defs, state, frame, effect.params ?? {}, events);
       if (effect.handler === "lookAtHandTakeOne") return lookAtHandTakeOneStep(defs, state, frame, events);
       if (effect.handler === "drawUntilHandSize") {
         // `self` draws until their hand holds `params.size` cards; nothing if it already does.
@@ -738,43 +739,85 @@ function drawPlayIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFram
     if (params.thenDraw !== undefined) drawCards(defs, state, frame.self, params.thenDraw as number, events);
     return;
   }
-  const playDrawn: Extract<Effect, { op: "playFromHand" }> = { op: "playFromHand", who: "self", filter: { types: [params.cardType as CardType] }, free: true };
   const drawn = Object.entries(frame.bindings)
     .filter(([key, card]) => key.startsWith("drawn") && card != null)
     .map(([, card]) => card!);
-  const plays = new Map([...playsFrom(defs, state, frame.self, playDrawn)].filter(([card]) => drawn.includes(card)));
-  if (!("play" in frame.bindings)) {
-    if (plays.size === 0) {
-      state.stack.pop();
-      return;
-    }
-    const prompt = `${sourceName(defs, state, frame)}: you may play a drawn ${params.cardType} card`;
-    ask(defs, state, frame, "play", { player: frame.self, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false, effect: playDrawn }, events);
-    return;
-  }
-  if (frame.bindings.play !== ACCEPT || plays.size === 0) {
+  const played = mayPlayOneFree(defs, state, frame, drawn, params.cardType as CardType, "drawn", events);
+  if (played === undefined) return;
+  if (played === null) {
     state.stack.pop();
-    return;
-  }
-  if (!("card" in frame.bindings)) {
-    const prompt = `${sourceName(defs, state, frame)}: choose a card to play`;
-    ask(defs, state, frame, "card", { player: frame.self, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: [...plays.keys()] }), discard: false }, events);
-    return;
-  }
-  const card = frame.bindings.card;
-  const play = card == null ? undefined : plays.get(card);
-  if (play === undefined) {
-    state.stack.pop();
-    return;
-  }
-  if (play.action === "PLAY_ITEM" && !("hero" in frame.bindings)) {
-    const prompt = `${sourceName(defs, state, frame)}: choose a hero to equip`;
-    ask(defs, state, frame, "hero", { player: frame.self, kind: "chooseHero", prompt, options: decisionOptions(state, { cards: play.targets }), discard: false }, events);
     return;
   }
   // The frame stays below the play, to draw more once it has resolved.
   frame.pc = 2;
-  pushCardPlay(state, frame.self, card!, play.action, play.action === "PLAY_ITEM" ? frame.bindings.hero! : null);
+  played();
+}
+
+/**
+ * The custom handler "pullPlayIfType": `self` pulls a card at random from
+ * another player's hand, picked as a Decision among those with cards. If it
+ * is of the type `params.cardType` names and can be played, they may play it
+ * for free, as a playFromHand would.
+ */
+function pullPlayIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFrame, params: Record<string, unknown>, events: GameEvent[]): void {
+  const from = playerRef(defs, state, frame, "from", { choose: "otherWithCards" }, "Choose a player to pull a card from", events);
+  if (from === undefined) return;
+  if (from === null) {
+    state.stack.pop();
+    return;
+  }
+  if (frame.pc === 0) {
+    frame.bindings.pulled = pullOne(state, frame.self, from, events);
+    frame.pc = 1;
+    return;
+  }
+  const pulled = frame.bindings.pulled;
+  const played = mayPlayOneFree(defs, state, frame, pulled == null ? [] : [pulled], params.cardType as CardType, "pulled", events);
+  if (played === undefined) return;
+  state.stack.pop();
+  played?.();
+}
+
+/**
+ * `frame.self` may play one of `cards`, still in their hand, of `cardType`
+ * and playable, for free, as a playFromHand would: a "you may" Decision, then
+ * one for which card when there are several, and one for an item's hero.
+ * Undefined while a Decision is open; null when nothing is played; else the
+ * play, to push once the caller has settled its frame.
+ */
+function mayPlayOneFree(
+  defs: CardIndex,
+  state: GameState,
+  frame: EffectFrame,
+  cards: CardInstanceId[],
+  cardType: CardType,
+  how: string,
+  events: GameEvent[],
+): (() => void) | null | undefined {
+  const playThem: Extract<Effect, { op: "playFromHand" }> = { op: "playFromHand", who: "self", filter: { types: [cardType] }, free: true };
+  const plays = new Map([...playsFrom(defs, state, frame.self, playThem)].filter(([card]) => cards.includes(card)));
+  if (!("play" in frame.bindings)) {
+    if (plays.size === 0) return null;
+    const prompt = `${sourceName(defs, state, frame)}: you may play a ${how} ${cardType} card`;
+    ask(defs, state, frame, "play", { player: frame.self, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false, effect: playThem }, events);
+    return undefined;
+  }
+  if (frame.bindings.play !== ACCEPT || plays.size === 0) return null;
+  if (!("card" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: choose a card to play`;
+    ask(defs, state, frame, "card", { player: frame.self, kind: "chooseCardFromHand", prompt, options: decisionOptions(state, { cards: [...plays.keys()] }), discard: false }, events);
+    return undefined;
+  }
+  const card = frame.bindings.card;
+  const play = card == null ? undefined : plays.get(card);
+  if (play === undefined) return null;
+  if (play.action === "PLAY_ITEM" && !("hero" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: choose a hero to equip`;
+    ask(defs, state, frame, "hero", { player: frame.self, kind: "chooseHero", prompt, options: decisionOptions(state, { cards: play.targets }), discard: false }, events);
+    return undefined;
+  }
+  const hero = play.action === "PLAY_ITEM" ? frame.bindings.hero! : null;
+  return () => pushCardPlay(state, frame.self, card!, play.action, hero);
 }
 
 /**
