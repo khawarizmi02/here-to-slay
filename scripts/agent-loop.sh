@@ -13,7 +13,7 @@
 # then the script itself checks there's one new commit, `pnpm run ci` and
 # `pnpm local-cards` pass, nothing under packages/cards/local/ is committed
 # and no real card name or id is in the diff or message. A failed issue is
-# rolled back, labelled needs-info with the agent's reason, and skipped.
+# rolled back (local cards included), labelled needs-info with the agent's reason, and skipped.
 # After the batch: `pnpm bot-games`, then push and open the PR. Never merges.
 #
 # Must run locally: the agent reads the private local card set.
@@ -59,11 +59,20 @@ pnpm install --frozen-lockfile >/dev/null
 done_issues=()
 skipped=()
 
+# Puts back the local cards as they were before this issue's run: git can't, as they're gitignored.
+restore_local() {
+  if [[ -n $backup ]]; then
+    rm -rf packages/cards/local && cp -r "$backup" packages/cards/local
+    log "#$n: local cards restored from $backup"
+  fi
+}
+
 fail_issue() { # issue, before-sha, reason
   local n=$1 before=$2 reason=$3
   log "#$n failed: $reason"
   git reset -q --hard "$before"
   git clean -qfd -- packages docs TECHNICAL_DESIGN.md GLOSSARY.md
+  restore_local
   # The reason is the agent's own words: keep real card data out of the comment.
   if printf '%s' "$reason" | node scripts/leak-check.mjs >/dev/null; then :; else
     reason="(The agent's reason named a real card, so it isn't posted. See $LOG_DIR/$n.log locally.)"
@@ -83,6 +92,7 @@ for ((n = first; n <= last; n++)); do
   log "#$n: running the agent"
   ran=$((ran + 1))
   before=$(git rev-parse HEAD)
+  backup=
   # The agent may edit the private local cards, which git can't restore: keep a copy first.
   if [[ -d packages/cards/local ]]; then
     backup="$LOG_DIR/local-backup-$n-$(date +%Y%m%d-%H%M%S)"
@@ -108,6 +118,7 @@ for ((n = first; n <= last; n++)); do
   # Sign-in or quota trouble isn't the issue's fault: roll back and stop, leaving its labels alone.
   if [[ $status -ne 0 ]] && grep -qiE 'Failed to authenticate|rate limit|usage limit|credit balance' <<<"$final"; then
     git reset -q --hard "$before"
+    restore_local
     log "#$n: claude stopped for a reason that isn't the issue's (see $LOG_DIR/$n.log). Stopping the batch; re-run to resume."
     exit 1
   fi
