@@ -212,6 +212,40 @@ describe("modifierPlusMinusOne", () => {
   });
 });
 
+describe("bonusWhenOthersModifyYourRoll", () => {
+  /** p1 rolls 7 for a hero, then `by` plays a +2 Modifier on it, with both Party Leaders granting the passive. */
+  function modifierOnRoll(by: "p1" | "p2") {
+    const e = leadersWith({ hook: "onModifierPlayed", handler: "bonusWhenOthersModifyYourRoll" });
+    const state = give(dice(inParty(begin(e), "p1", "hero_bard#0"), 4, 3), by, "mod#0");
+    const rolled = act(e, state, { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_bard#0" });
+    const roll = rolled.events.flatMap((ev) => (ev.type === "DICE_ROLLED" ? [ev.roll] : []))[0]!;
+    return { e, ...act(e, rolled.state, { type: "PLAY_MODIFIER", player: by, card: "mod#0", value: 2, roll }) };
+  }
+
+  /** The total of the one roll in the open Modifier Window. */
+  function total(state: GameState): number {
+    const window = state.stack.find((f) => f.kind === "modifierWindow");
+    if (window?.kind !== "modifierWindow") throw new Error("No Modifier Window is open");
+    return window.rolls[0]!.total;
+  }
+
+  it("adds +1 to the controller's roll when another player plays a Modifier on it, with no Decision", () => {
+    const { e, state, events } = modifierOnRoll("p2");
+    expect(state.pendingDecision).toBeNull();
+    // Only p1's passive fires: the roll isn't p2's.
+    expect(total(state)).toBe(7 + 2 + 1);
+    expect(events.filter((ev) => ev.type === "ROLL_ADJUSTED")).toEqual([expect.objectContaining({ player: "p1", value: 1, total: 10 })]);
+    expect(awaiting(e, state)).toEqual(["p1", "p2"]);
+  });
+
+  it("does nothing when the controller plays a Modifier on their own roll, or another player's", () => {
+    const { state, events } = modifierOnRoll("p1");
+    expect(state.pendingDecision).toBeNull();
+    expect(total(state)).toBe(7 + 2);
+    expect(events.some((ev) => ev.type === "ROLL_ADJUSTED")).toBe(false);
+  });
+});
+
 describe("discardOnHeroSuccess", () => {
   /** A cursed item that makes its hero's owner discard after each successful roll for that hero's effect. */
   const DISCARDING_ITEM = {

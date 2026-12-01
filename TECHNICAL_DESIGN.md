@@ -488,6 +488,7 @@ The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card load
 |---|---|---|
 | `modifierPlusMinusOne` | `onModifierPlayed` | When its controller played the Modifier, they choose +1 or -1 (a `chooseOption` Decision), added to that roll while its Modifier Window is still open (a `ROLL_ADJUSTED` event). Others' Modifiers do nothing. |
 | `discardOnHeroSuccess` | `afterRoll` | On an item: when a roll for its hero's effect succeeds, the controller discards a card of their choice (a `discard` with `chosenBy: "discarder"`). A failed roll does nothing. |
+| `bonusWhenOthersModifyYourRoll` | `onModifierPlayed` | When another player played the Modifier on one of the controller's rolls, +1 to that roll while its Modifier Window is still open (a `ROLL_ADJUSTED` event). No Decision. Modifiers the controller plays, or that go on others' rolls, do nothing. |
 
 ### 5.5 Extensibility for expansions
 - New classes: extend `HeroClass` and update `classesToWin`.

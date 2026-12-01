@@ -19,6 +19,7 @@ export type PassiveHandler = (defs: CardIndex, state: GameState, frame: EffectFr
 export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
   modifierPlusMinusOne,
   discardOnHeroSuccess,
+  bonusWhenOthersModifyYourRoll,
 };
 
 /** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
@@ -43,12 +44,27 @@ function modifierPlusMinusOne(defs: CardIndex, state: GameState, frame: EffectFr
     return;
   }
   state.stack.pop();
+  adjustRoll(state, frame, rollId!, Number(frame.bindings.value), events);
+}
+
+/**
+ * onModifierPlayed: when another player played the Modifier on one of the
+ * controller's rolls, +1 to that roll while its Modifier Window is still open.
+ */
+function bonusWhenOthersModifyYourRoll(_defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  state.stack.pop();
+  const { by, roll, roller } = frame.hook!;
+  if (roller !== frame.controller || by === frame.controller) return;
+  adjustRoll(state, frame, roll!, 1, events);
+}
+
+/** Adds `value` to the roll `rollId`, if it is still in an open Modifier Window, for the passive on `frame`. */
+function adjustRoll(state: GameState, frame: EffectFrame, rollId: string, value: number, events: GameEvent[]): void {
   const windows = state.stack.filter((f): f is ModifierWindowFrame => f.kind === "modifierWindow");
   const roll = windows.flatMap((w) => w.rolls).find((r) => r.roll === rollId);
   if (roll === undefined) return;
-  const value = Number(frame.bindings.value);
   roll.total += value;
-  events.push({ type: "ROLL_ADJUSTED", player: frame.controller, card: { id: frame.source, def: state.cards[frame.source]! }, roll: rollId!, value, total: roll.total });
+  events.push({ type: "ROLL_ADJUSTED", player: frame.controller, card: { id: frame.source, def: state.cards[frame.source]! }, roll: rollId, value, total: roll.total });
 }
 
 /**
@@ -73,7 +89,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  bonusWhenOthersModifyYourRoll: "#139",
   mayDrawOnHeroSuccess: "#140",
   challengerDiscards: "#141",
   stealInsteadOfDestroy: "#142",
