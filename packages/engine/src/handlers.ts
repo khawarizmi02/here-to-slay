@@ -20,6 +20,7 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
   modifierPlusMinusOne,
   discardOnHeroSuccess,
   bonusWhenOthersModifyYourRoll,
+  mayDrawOnHeroSuccess,
 };
 
 /** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
@@ -80,6 +81,18 @@ function discardOnHeroSuccess(_defs: CardIndex, state: GameState, frame: EffectF
 }
 
 /**
+ * afterRoll: when a roll for a hero's effect succeeds, its controller may
+ * draw a card. A failed roll, or any other roll, does nothing.
+ */
+function mayDrawOnHeroSuccess(_defs: CardIndex, state: GameState, frame: EffectFrame): void {
+  state.stack.pop();
+  const { rollKind, succeeded } = frame.hook!;
+  if (rollKind !== "heroEffect" || succeeded !== true) return;
+  const draw = { op: "optional", chooser: "self", effect: { op: "draw", who: "self", amount: 1 } } as const;
+  state.stack.push(effectFrame(draw, frame.controller, frame.controller, frame.source));
+}
+
+/**
  * Handlers the local card data already names, each waiting on its own
  * issue. They load, so the cards naming them still play, but throw if they
  * ever run. Until then those cards keep them on a `modifyRollTotal` passive
@@ -89,7 +102,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  mayDrawOnHeroSuccess: "#140",
   challengerDiscards: "#141",
   stealInsteadOfDestroy: "#142",
   mayDrawWhenHeroDestroyed: "#144",

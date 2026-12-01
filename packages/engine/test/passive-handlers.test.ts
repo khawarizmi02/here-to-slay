@@ -290,3 +290,54 @@ describe("discardOnHeroSuccess", () => {
     expect(hand(state, "p1")).toEqual(["mod#0", "mod#1"]);
   });
 });
+
+describe("mayDrawOnHeroSuccess", () => {
+  /** A monster whose reward lets its slayer draw after each successful roll for a hero's effect. */
+  const DRAWING_MONSTER = {
+    id: "monster_drawing",
+    type: "monster",
+    name: "Drawing monster",
+    text: "",
+    copies: 1,
+    requirement: { kind: "none" },
+    slayAt: 8,
+    defeatAt: 4,
+    penalty: { op: "discard", who: "self", amount: 1, chosenBy: "self" },
+    reward: { hook: "afterRoll", handler: "mayDrawOnHeroSuccess" },
+  };
+  const NOTHING = { op: "custom", handler: "doNothing" } as const;
+
+  /** p1, who slew the monster, rolls `a` + `b` for a hero needing 7. Everyone passes. */
+  function rollWithMonster(a: number, b: number) {
+    const e = createRoomEngine(defsWith({ plain: NOTHING }, 0, [DRAWING_MONSTER]));
+    let state = begin(e);
+    state.monsterDeck = state.monsterDeck.filter((m) => m !== "monster_drawing#0");
+    state.activeMonsters = state.activeMonsters.filter((m) => m !== "monster_drawing#0");
+    state.players[0]!.slainMonsters.push("monster_drawing#0");
+    state = inParty(state, "p1", "hero_plain#0");
+    const before = hand(state, "p1").length;
+    const r = passAll(e, act(e, dice(state, a, b), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_plain#0" }).state);
+    return { e, state: r.state, before };
+  }
+
+  it("lets the roller draw a card when the roll succeeds", () => {
+    const { e, state, before } = rollWithMonster(4, 3);
+    expect(decision(state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    const r = answer(e, state, ACCEPT);
+    expect(hand(r.state, "p1").length).toBe(before + 1);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("draws nothing when the roller declines", () => {
+    const { e, state, before } = rollWithMonster(4, 3);
+    const r = answer(e, state, DECLINE);
+    expect(hand(r.state, "p1").length).toBe(before);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("does nothing when the roll fails", () => {
+    const { state, before } = rollWithMonster(1, 2);
+    expect(state.pendingDecision).toBeNull();
+    expect(hand(state, "p1").length).toBe(before);
+  });
+});
