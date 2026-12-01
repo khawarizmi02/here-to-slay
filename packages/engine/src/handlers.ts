@@ -26,6 +26,7 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
   mayDrawOnHeroSuccess,
   challengerDiscards,
   stealInsteadOfDestroy,
+  mayDrawWhenHeroDestroyed,
 };
 
 /** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
@@ -98,6 +99,18 @@ function mayDrawOnHeroSuccess(_defs: CardIndex, state: GameState, frame: EffectF
 }
 
 /**
+ * onHeroLeaveParty: each time a hero in the controller's party is
+ * destroyed, they may draw a card. A hero sacrificed or stolen does nothing.
+ */
+function mayDrawWhenHeroDestroyed(_defs: CardIndex, state: GameState, frame: EffectFrame): void {
+  state.stack.pop();
+  const { how, owner } = frame.hook!;
+  if (how !== "destroyed" || owner !== frame.controller) return;
+  const draw = { op: "optional", chooser: "self", effect: { op: "draw", who: "self", amount: 1 } } as const;
+  state.stack.push(effectFrame(draw, frame.controller, frame.controller, frame.source));
+}
+
+/**
  * onChallenged: each time another player challenges the controller, that
  * player discards a card of their choice. An empty hand discards nothing.
  */
@@ -151,7 +164,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  mayDrawWhenHeroDestroyed: "#144",
   mayPlayDrawnItem: "#145",
   mayPlayDrawnMagic: "#146",
   revealDrawnModifierToDraw: "#147",

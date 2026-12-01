@@ -454,3 +454,65 @@ describe("stealInsteadOfDestroy", () => {
     expect(r.state.discardPile).toContain("hero_bard#0");
   });
 });
+
+describe("mayDrawWhenHeroDestroyed", () => {
+  /** A monster whose reward lets its slayer draw each time one of their heroes is destroyed. */
+  const CONSOLING_MONSTER = {
+    id: "monster_consoling",
+    type: "monster",
+    name: "Consoling monster",
+    text: "",
+    copies: 1,
+    requirement: { kind: "none" },
+    slayAt: 8,
+    defeatAt: 4,
+    penalty: { op: "discard", who: "self", amount: 1, chosenBy: "self" },
+    reward: { hook: "onHeroLeaveParty", handler: "mayDrawWhenHeroDestroyed" },
+  };
+  const HERO_LOSSES = {
+    destroyer: { op: "destroy", target: { owner: "other", chosenBy: "self" } },
+    sacrificer: { op: "sacrifice", who: { choose: "other" }, amount: 1 },
+    robber: { op: "steal", from: { choose: "other" }, target: { owner: "other", chosenBy: "self" } },
+  } as const;
+
+  /** `slayer` has slain the monster; p1 rolls `hero`, which acts on p2's hero. */
+  function loseHero(slayer: "p1" | "p2", hero: keyof typeof HERO_LOSSES) {
+    const e = createRoomEngine(defsWith(HERO_LOSSES, 0, [CONSOLING_MONSTER]));
+    let state = begin(e);
+    state.monsterDeck = state.monsterDeck.filter((m) => m !== "monster_consoling#0");
+    state.activeMonsters = state.activeMonsters.filter((m) => m !== "monster_consoling#0");
+    state.players.find((p) => p.id === slayer)!.slainMonsters.push("monster_consoling#0");
+    state = inParty(state, "p2", "hero_bard#0");
+    const before = hand(state, "p2").length;
+    return { e, r: rollHero(e, state, hero), before };
+  }
+
+  it("lets the slayer draw a card when one of their heroes is destroyed", () => {
+    const { e, r, before } = loseHero("p2", "destroyer");
+    expect(r.state.discardPile).toContain("hero_bard#0");
+    expect(decision(r.state)).toMatchObject({ player: "p2", kind: "confirmOptional" });
+    const after = answer(e, r.state, ACCEPT);
+    expect(hand(after.state, "p2").length).toBe(before + 1);
+    expect(after.state.pendingDecision).toBeNull();
+  });
+
+  it("draws nothing when the slayer declines", () => {
+    const { e, r, before } = loseHero("p2", "destroyer");
+    const after = answer(e, r.state, DECLINE);
+    expect(hand(after.state, "p2").length).toBe(before);
+    expect(after.state.pendingDecision).toBeNull();
+  });
+
+  it("does nothing when the slayer's hero is sacrificed or stolen instead", () => {
+    for (const hero of ["sacrificer", "robber"] as const) {
+      const { r, before } = loseHero("p2", hero);
+      expect(r.state.pendingDecision?.kind).not.toBe("confirmOptional");
+      expect(hand(r.state, "p2").length).toBe(before);
+    }
+  });
+
+  it("does nothing when the slayer destroys someone else's hero", () => {
+    const { r } = loseHero("p1", "destroyer");
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});

@@ -492,6 +492,7 @@ The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card load
 | `mayDrawOnHeroSuccess` | `afterRoll` | When a roll the controller made for any hero's effect succeeds, they may draw a card (an `optional` draw, a `confirmOptional` Decision). A failed roll, or a Challenge or monster roll, does nothing. |
 | `challengerDiscards` | `onChallenged` | Each time another player challenges the controller, that player (`by`) discards a card of their choice (a `discard` with `chosenBy: "discarder"`), before the duel. An empty hand discards nothing. |
 | `stealInsteadOfDestroy` | `beforeHeroDestroyed` | Each time the controller (`by`) would destroy another player's hero, they may STEAL it instead (a `confirmOptional` Decision); the `destroy` then finds it gone and destroys nothing. Not asked if the hero has left that party, or the party is protected from steals. |
+| `mayDrawWhenHeroDestroyed` | `onHeroLeaveParty` | Each time a hero in the controller's party is destroyed, they may draw a card (an `optional` draw, a `confirmOptional` Decision). A hero sacrificed or stolen does nothing. |
 
 ### 5.5 Extensibility for expansions
 - New classes: extend `HeroClass` and update `classesToWin`.
