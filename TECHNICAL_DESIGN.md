@@ -490,6 +490,12 @@ The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card load
 | `discardOnHeroSuccess` | `afterRoll` | On an item: when a roll for its hero's effect succeeds, the controller discards a card of their choice (a `discard` with `chosenBy: "discarder"`). A failed roll does nothing. |
 | `bonusWhenOthersModifyYourRoll` | `onModifierPlayed` | When another player played the Modifier on one of the controller's rolls, +1 to that roll while its Modifier Window is still open (a `ROLL_ADJUSTED` event). No Decision. Modifiers the controller plays, or that go on others' rolls, do nothing. |
 | `mayDrawOnHeroSuccess` | `afterRoll` | When a roll the controller made for any hero's effect succeeds, they may draw a card (an `optional` draw, a `confirmOptional` Decision). A failed roll, or a Challenge or monster roll, does nothing. |
+| `challengerDiscards` | `onChallenged` | Each time another player challenges the controller, that player (`by`) discards a card of their choice (a `discard` with `chosenBy: "discarder"`), before the duel. An empty hand discards nothing. |
+| `stealInsteadOfDestroy` | `beforeHeroDestroyed` | Each time the controller (`by`) would destroy another player's hero, they may STEAL it instead (a `confirmOptional` Decision); the `destroy` then finds it gone and destroys nothing. Not asked if the hero has left that party, or the party is protected from steals. |
+| `mayDrawWhenHeroDestroyed` | `onHeroLeaveParty` | Each time a hero in the controller's party is destroyed, they may draw a card (an `optional` draw, a `confirmOptional` Decision). A hero sacrificed or stolen does nothing. |
+| `mayPlayDrawnItem` | `onCardDrawn` | Each time the controller draws an Item card (Cursed or not), they may play it at once for free, as a free `playFromHand` would: a `confirmOptional` Decision, then a `chooseHero` for its hero; its Challenge Window opens as usual. Not asked if it has no hero to go on. |
+| `mayPlayDrawnMagic` | `onCardDrawn` | Each time the controller draws a Magic card, they may play it at once for free, as a free `playFromHand` would (a `confirmOptional` Decision); its Challenge Window opens as usual. |
+| `revealDrawnModifierToDraw` | `onCardDrawn` | Each time the controller draws a Modifier card, they may reveal it and draw a second card (a `confirmOptional` Decision). Not asked if it has already left their hand. |
 
 ### 5.5 Extensibility for expansions
 - New classes: extend `HeroClass` and update `classesToWin`.

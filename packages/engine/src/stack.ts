@@ -854,7 +854,7 @@ function drawPlayIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFram
   const drawn = Object.entries(frame.bindings)
     .filter(([key, card]) => key.startsWith("drawn") && card != null)
     .map(([, card]) => card!);
-  const played = mayPlayOneFree(defs, state, frame, drawn, params.cardType as CardType, "drawn", events);
+  const played = mayPlayOneFree(defs, state, frame, drawn, [params.cardType as CardType], "drawn", events);
   if (played === undefined) return;
   if (played === null) {
     state.stack.pop();
@@ -884,29 +884,30 @@ function pullPlayIfTypeStep(defs: CardIndex, state: GameState, frame: EffectFram
     return;
   }
   const pulled = frame.bindings.pulled;
-  const played = mayPlayOneFree(defs, state, frame, pulled == null ? [] : [pulled], params.cardType as CardType, "pulled", events);
+  const played = mayPlayOneFree(defs, state, frame, pulled == null ? [] : [pulled], [params.cardType as CardType], "pulled", events);
   if (played === undefined) return;
   state.stack.pop();
   played?.();
 }
 
 /**
- * `frame.self` may play one of `cards`, still in their hand, of `cardType`
- * and playable, for free, as a playFromHand would: a "you may" Decision, then
- * one for which card when there are several, and one for an item's hero.
- * Undefined while a Decision is open; null when nothing is played; else the
- * play, to push once the caller has settled its frame.
+ * `frame.self` may play one of `cards`, still in their hand, of one of
+ * `cardTypes` and playable, for free, as a playFromHand would: a "you may"
+ * Decision, then one for which card when there are several, and one for an
+ * item's hero. Undefined while a Decision is open; null when nothing is
+ * played; else the play, to push once the caller has settled its frame.
  */
-function mayPlayOneFree(
+export function mayPlayOneFree(
   defs: CardIndex,
   state: GameState,
   frame: EffectFrame,
   cards: CardInstanceId[],
-  cardType: CardType,
+  cardTypes: readonly CardType[],
   how: string,
   events: GameEvent[],
 ): (() => void) | null | undefined {
-  const playThem: Extract<Effect, { op: "playFromHand" }> = { op: "playFromHand", who: "self", filter: { types: [cardType] }, free: true };
+  const cardType = cardTypes[0];
+  const playThem: Extract<Effect, { op: "playFromHand" }> = { op: "playFromHand", who: "self", filter: { types: [...cardTypes] }, free: true };
   const plays = new Map([...playsFrom(defs, state, frame.self, playThem)].filter(([card]) => cards.includes(card)));
   if (!("play" in frame.bindings)) {
     if (plays.size === 0) return null;

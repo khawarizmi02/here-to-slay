@@ -1,6 +1,9 @@
-import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
-import { ask, effectFrame, sourceName } from "./stack.js";
-import type { CardIndex, EffectFrame, GameEvent, GameState, ModifierWindowFrame, ProtectAgainst } from "./types.js";
+import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type CardType, type Effect, type PassiveAbility } from "@here-to-slay/cards";
+import { heroDef } from "./heroes.js";
+import { stealHero, unprotected } from "./party.js";
+import { playerState } from "./players.js";
+import { ask, effectFrame, mayPlayOneFree, sourceName } from "./stack.js";
+import { ACCEPT, DECLINE, type CardIndex, type EffectFrame, type GameEvent, type GameState, type ModifierWindowFrame, type ProtectAgainst } from "./types.js";
 
 /*
  * Passive handlers (TECHNICAL_DESIGN.md §5.4): what a passive runs when the
@@ -21,6 +24,12 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
   discardOnHeroSuccess,
   bonusWhenOthersModifyYourRoll,
   mayDrawOnHeroSuccess,
+  challengerDiscards,
+  stealInsteadOfDestroy,
+  mayDrawWhenHeroDestroyed,
+  mayPlayDrawnItem,
+  mayPlayDrawnMagic,
+  revealDrawnModifierToDraw,
 };
 
 /** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
@@ -93,6 +102,111 @@ function mayDrawOnHeroSuccess(_defs: CardIndex, state: GameState, frame: EffectF
 }
 
 /**
+ * onHeroLeaveParty: each time a hero in the controller's party is
+ * destroyed, they may draw a card. A hero sacrificed or stolen does nothing.
+ */
+function mayDrawWhenHeroDestroyed(_defs: CardIndex, state: GameState, frame: EffectFrame): void {
+  state.stack.pop();
+  const { how, owner } = frame.hook!;
+  if (how !== "destroyed" || owner !== frame.controller) return;
+  const draw = { op: "optional", chooser: "self", effect: { op: "draw", who: "self", amount: 1 } } as const;
+  state.stack.push(effectFrame(draw, frame.controller, frame.controller, frame.source));
+}
+
+/**
+ * onCardDrawn: each time the controller draws an Item card, Cursed or not,
+ * they may play it at once, for free, Challenge Window and all. Not asked if
+ * it has no hero to go on, or has already left their hand.
+ */
+function mayPlayDrawnItem(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  mayPlayDrawn(defs, state, frame, ["item", "cursedItem"], events);
+}
+
+/**
+ * onCardDrawn: each time the controller draws a Magic card, they may play it
+ * at once, for free, Challenge Window and all. Not asked if it has already
+ * left their hand.
+ */
+function mayPlayDrawnMagic(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  mayPlayDrawn(defs, state, frame, ["magic"], events);
+}
+
+/** onCardDrawn: the controller may play the drawn card for free if it is one of `cardTypes`. */
+function mayPlayDrawn(defs: CardIndex, state: GameState, frame: EffectFrame, cardTypes: readonly CardType[], events: GameEvent[]): void {
+  const { card } = frame.hook!;
+  const played = mayPlayOneFree(defs, state, frame, card === undefined ? [] : [card], cardTypes, "drawn", events);
+  if (played === undefined) return;
+  state.stack.pop();
+  played?.();
+}
+
+/**
+ * onCardDrawn: each time the controller draws a Modifier card, they may
+ * reveal it and draw a second card, a "you may" Decision. Not asked if it
+ * has already left their hand.
+ */
+function revealDrawnModifierToDraw(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const { card } = frame.hook!;
+  if (card === undefined || defs.get(state.cards[card]!)?.type !== "modifier" || !playerState(state, frame.controller).hand.includes(card)) {
+    state.stack.pop();
+    return;
+  }
+  if (!("reveal" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: reveal the Modifier you drew to draw a second card?`;
+    ask(defs, state, frame, "reveal", { player: frame.controller, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  if (frame.bindings.reveal !== ACCEPT) return;
+  events.push({ type: "CARD_REVEALED", player: frame.controller, card: { id: card, def: state.cards[card]! } });
+  state.stack.push(effectFrame({ op: "draw", who: "self", amount: 1 }, frame.controller, frame.controller, frame.source));
+}
+
+/**
+ * onChallenged: each time another player challenges the controller, that
+ * player discards a card of their choice. An empty hand discards nothing.
+ */
+function challengerDiscards(_defs: CardIndex, state: GameState, frame: EffectFrame): void {
+  state.stack.pop();
+  const { by } = frame.hook!;
+  if (by === undefined || by === frame.controller) return;
+  state.stack.push(effectFrame({ op: "discard", who: "self", amount: 1, chosenBy: "discarder" }, frame.controller, by, frame.source));
+}
+
+/** The options of a "you may" Decision: Decline always comes first (§6.4). */
+const YOU_MAY = [
+  { id: DECLINE, label: "Decline" },
+  { id: ACCEPT, label: "Accept" },
+];
+
+/**
+ * beforeHeroDestroyed: when the controller would destroy another player's
+ * hero, they may steal it instead, a "you may" Decision. Not asked if the
+ * hero has already left that party, or the party is protected from steals.
+ */
+function stealInsteadOfDestroy(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const { by, owner, target } = frame.hook!;
+  if (
+    by !== frame.controller ||
+    owner === undefined ||
+    owner === frame.controller ||
+    target === undefined ||
+    unprotected(state, [{ owner, hero: target }], "steal").length === 0 ||
+    !playerState(state, owner).party.some((h) => h.instanceId === target)
+  ) {
+    state.stack.pop();
+    return;
+  }
+  if (!("steal" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: steal ${heroDef(defs, state, target)!.name} instead of destroying it?`;
+    ask(defs, state, frame, "steal", { player: frame.controller, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  if (frame.bindings.steal === ACCEPT) stealHero(defs, state, frame.controller, owner, target, events);
+}
+
+/**
  * Handlers the local card data already names, each waiting on its own
  * issue. They load, so the cards naming them still play, but throw if they
  * ever run. Until then those cards keep them on a `modifyRollTotal` passive
@@ -102,12 +216,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  challengerDiscards: "#141",
-  stealInsteadOfDestroy: "#142",
-  mayDrawWhenHeroDestroyed: "#144",
-  mayPlayDrawnItem: "#145",
-  mayPlayDrawnMagic: "#146",
-  revealDrawnModifierToDraw: "#147",
   heroesCannotBeDestroyed: "#148",
   itemsCannotBeChallenged: "#149",
 };

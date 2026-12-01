@@ -341,3 +341,316 @@ describe("mayDrawOnHeroSuccess", () => {
     expect(hand(state, "p1").length).toBe(before);
   });
 });
+
+describe("challengerDiscards", () => {
+  /** A monster whose reward makes each player who challenges its slayer discard a card. */
+  const PUNISHING_MONSTER = {
+    id: "monster_punishing",
+    type: "monster",
+    name: "Punishing monster",
+    text: "",
+    copies: 1,
+    requirement: { kind: "none" },
+    slayAt: 8,
+    defeatAt: 4,
+    penalty: { op: "discard", who: "self", amount: 1, chosenBy: "self" },
+    reward: { hook: "onChallenged", handler: "challengerDiscards" },
+  };
+
+  /** `slayer` has slain the monster; p1 plays a hero, and p2 challenges it, holding `extra` too. Hands start empty. */
+  function challenge(slayer: "p1" | "p2", extra: string[]) {
+    const e = createRoomEngine(defsWith({}, 0, [PUNISHING_MONSTER]));
+    let state = begin(e);
+    state.monsterDeck = state.monsterDeck.filter((m) => m !== "monster_punishing#0");
+    state.activeMonsters = state.activeMonsters.filter((m) => m !== "monster_punishing#0");
+    state.players.find((p) => p.id === slayer)!.slainMonsters.push("monster_punishing#0");
+    for (const p of state.players) p.hand = [];
+    state = give(give(state, "p1", "hero_bard#0"), "p2", "challenge#0", ...extra);
+    state = act(e, state, { type: "PLAY_HERO", player: "p1", card: "hero_bard#0" }).state;
+    return { e, state: act(e, state, { type: "PLAY_CHALLENGE", player: "p2", card: "challenge#0" }).state };
+  }
+
+  it("has the player who challenges the slayer discard a card of their choice", () => {
+    const { e, state } = challenge("p1", ["mod#0", "mod#1"]);
+    expect(decision(state)).toMatchObject({ player: "p2", kind: "chooseCardFromHand", discard: true });
+    const r = answer(e, state, "mod#1");
+    expect(hand(r.state, "p2")).toEqual(["mod#0"]);
+    expect(r.state.discardPile).toContain("mod#1");
+    expect(r.state.stack.some((f) => f.kind === "challengeDuel")).toBe(true);
+  });
+
+  it("asks nothing when the challenger's hand is empty, and the duel goes on", () => {
+    const { state } = challenge("p1", []);
+    expect(state.pendingDecision?.kind).not.toBe("chooseCardFromHand");
+    expect(state.stack.some((f) => f.kind === "challengeDuel")).toBe(true);
+  });
+
+  it("does nothing when the slayer is the one challenging", () => {
+    const { state } = challenge("p2", ["mod#0"]);
+    expect(state.pendingDecision?.kind).not.toBe("chooseCardFromHand");
+    expect(hand(state, "p2")).toEqual(["mod#0"]);
+  });
+});
+
+describe("stealInsteadOfDestroy", () => {
+  /** A monster whose reward lets its slayer steal each hero they would destroy instead. */
+  const GREEDY_MONSTER = {
+    id: "monster_greedy",
+    type: "monster",
+    name: "Greedy monster",
+    text: "",
+    copies: 1,
+    requirement: { kind: "none" },
+    slayAt: 8,
+    defeatAt: 4,
+    penalty: { op: "discard", who: "self", amount: 1, chosenBy: "self" },
+    reward: { hook: "beforeHeroDestroyed", handler: "stealInsteadOfDestroy" },
+  };
+  const DESTROY = { op: "destroy", target: { owner: "other", chosenBy: "self" } } as const;
+
+  /** `slayer` has slain the monster; p1 rolls a hero that destroys p2's hero. */
+  function destroyWith(slayer: "p1" | "p2", setup: (state: GameState) => GameState = (s) => s) {
+    const e = createRoomEngine(defsWith({ destroyer: DESTROY }, 0, [GREEDY_MONSTER]));
+    let state = begin(e);
+    state.monsterDeck = state.monsterDeck.filter((m) => m !== "monster_greedy#0");
+    state.activeMonsters = state.activeMonsters.filter((m) => m !== "monster_greedy#0");
+    state.players.find((p) => p.id === slayer)!.slainMonsters.push("monster_greedy#0");
+    state = setup(inParty(state, "p2", "hero_bard#0"));
+    return { e, r: rollHero(e, state, "destroyer") };
+  }
+
+  it("asks the destroyer whether to steal the hero instead, and steals it on Accept", () => {
+    const { e, r } = destroyWith("p1");
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    const after = answer(e, r.state, ACCEPT);
+    expect(party(after.state, "p1").map((h) => h.instanceId)).toContain("hero_bard#0");
+    expect(party(after.state, "p2")).toEqual([]);
+    expect(after.state.discardPile).not.toContain("hero_bard#0");
+    expect(after.events.some((ev) => ev.type === "HERO_STOLEN")).toBe(true);
+    expect(after.events.some((ev) => ev.type === "HERO_DESTROYED")).toBe(false);
+    expect(after.state.stack).toEqual([]);
+  });
+
+  it("destroys the hero as usual on Decline", () => {
+    const { e, r } = destroyWith("p1");
+    const after = answer(e, r.state, DECLINE);
+    expect(after.state.discardPile).toContain("hero_bard#0");
+    expect(after.events.some((ev) => ev.type === "HERO_DESTROYED")).toBe(true);
+    expect(after.state.pendingDecision).toBeNull();
+  });
+
+  it("does nothing when someone else destroys the slayer's hero", () => {
+    const { r } = destroyWith("p2");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.discardPile).toContain("hero_bard#0");
+  });
+
+  it("asks nothing, and destroys the hero, when its party is protected from steals", () => {
+    const { r } = destroyWith("p1", (s) => {
+      s.players.find((p) => p.id === "p2")!.protectedFrom.push("steal");
+      return s;
+    });
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.discardPile).toContain("hero_bard#0");
+  });
+});
+
+describe("mayDrawWhenHeroDestroyed", () => {
+  /** A monster whose reward lets its slayer draw each time one of their heroes is destroyed. */
+  const CONSOLING_MONSTER = {
+    id: "monster_consoling",
+    type: "monster",
+    name: "Consoling monster",
+    text: "",
+    copies: 1,
+    requirement: { kind: "none" },
+    slayAt: 8,
+    defeatAt: 4,
+    penalty: { op: "discard", who: "self", amount: 1, chosenBy: "self" },
+    reward: { hook: "onHeroLeaveParty", handler: "mayDrawWhenHeroDestroyed" },
+  };
+  const HERO_LOSSES = {
+    destroyer: { op: "destroy", target: { owner: "other", chosenBy: "self" } },
+    sacrificer: { op: "sacrifice", who: { choose: "other" }, amount: 1 },
+    robber: { op: "steal", from: { choose: "other" }, target: { owner: "other", chosenBy: "self" } },
+  } as const;
+
+  /** `slayer` has slain the monster; p1 rolls `hero`, which acts on p2's hero. */
+  function loseHero(slayer: "p1" | "p2", hero: keyof typeof HERO_LOSSES) {
+    const e = createRoomEngine(defsWith(HERO_LOSSES, 0, [CONSOLING_MONSTER]));
+    let state = begin(e);
+    state.monsterDeck = state.monsterDeck.filter((m) => m !== "monster_consoling#0");
+    state.activeMonsters = state.activeMonsters.filter((m) => m !== "monster_consoling#0");
+    state.players.find((p) => p.id === slayer)!.slainMonsters.push("monster_consoling#0");
+    state = inParty(state, "p2", "hero_bard#0");
+    const before = hand(state, "p2").length;
+    return { e, r: rollHero(e, state, hero), before };
+  }
+
+  it("lets the slayer draw a card when one of their heroes is destroyed", () => {
+    const { e, r, before } = loseHero("p2", "destroyer");
+    expect(r.state.discardPile).toContain("hero_bard#0");
+    expect(decision(r.state)).toMatchObject({ player: "p2", kind: "confirmOptional" });
+    const after = answer(e, r.state, ACCEPT);
+    expect(hand(after.state, "p2").length).toBe(before + 1);
+    expect(after.state.pendingDecision).toBeNull();
+  });
+
+  it("draws nothing when the slayer declines", () => {
+    const { e, r, before } = loseHero("p2", "destroyer");
+    const after = answer(e, r.state, DECLINE);
+    expect(hand(after.state, "p2").length).toBe(before);
+    expect(after.state.pendingDecision).toBeNull();
+  });
+
+  it("does nothing when the slayer's hero is sacrificed or stolen instead", () => {
+    for (const hero of ["sacrificer", "robber"] as const) {
+      const { r, before } = loseHero("p2", hero);
+      expect(r.state.pendingDecision?.kind).not.toBe("confirmOptional");
+      expect(hand(r.state, "p2").length).toBe(before);
+    }
+  });
+
+  it("does nothing when the slayer destroys someone else's hero", () => {
+    const { r } = loseHero("p1", "destroyer");
+    expect(r.state.pendingDecision).toBeNull();
+  });
+});
+
+describe("mayPlayDrawnItem", () => {
+  /** A Cursed item, which goes on any player's hero. */
+  const CURSED = { id: "item_cursed", type: "cursedItem", name: "Cursed item", text: "", copies: 1 };
+
+  /** Every leader lets its owner play an Item card they draw; p1 has `heroes`, p2 has `theirs`, and p1 draws `card`. */
+  function drawn(card: string, heroes = ["hero_bard#0"], theirs: string[] = []) {
+    const e = leadersWith({ hook: "onCardDrawn", handler: "mayPlayDrawnItem" }, defsWith({}, 0, [CURSED]));
+    let state = begin(e);
+    for (const hero of heroes) state = inParty(state, "p1", hero);
+    for (const hero of theirs) state = inParty(state, "p2", hero);
+    state.mainDeck = [card, ...state.mainDeck.filter((c) => c !== card)];
+    const r = act(e, state, { type: "DRAW_CARD", player: "p1" });
+    return { e, r, ap: r.state.actionPoints };
+  }
+
+  it("lets the drawer play a drawn item at once, for free, Challenge Window and all", () => {
+    const { e, r, ap } = drawn("item_plain#0");
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    const accepted = answer(e, r.state, ACCEPT);
+    expect(awaiting(e, accepted.state)).toEqual(["p2"]);
+    const after = passAll(e, accepted.state);
+    expect(party(after.state, "p1")[0]).toMatchObject({ instanceId: "hero_bard#0", equippedItem: "item_plain#0" });
+    expect(hand(after.state, "p1")).not.toContain("item_plain#0");
+    expect(after.state.actionPoints).toBe(ap);
+  });
+
+  it("keeps the item in hand when the drawer declines", () => {
+    const { e, r } = drawn("item_plain#0");
+    const after = answer(e, r.state, DECLINE);
+    expect(hand(after.state, "p1")).toContain("item_plain#0");
+    expect(after.state.pendingDecision).toBeNull();
+    expect(after.state.stack).toEqual([]);
+  });
+
+  it("asks which hero when the item fits several", () => {
+    const { e, r } = drawn("item_plain#0", ["hero_bard#0", "hero_fighter#0"]);
+    const hero = answer(e, r.state, ACCEPT);
+    expect(decision(hero.state)).toMatchObject({ player: "p1", kind: "chooseHero" });
+    const after = passAll(e, answer(e, hero.state, "hero_fighter#0").state);
+    expect(party(after.state, "p1").find((h) => h.instanceId === "hero_fighter#0")!.equippedItem).toBe("item_plain#0");
+  });
+
+  it("lets a drawn Cursed item go on another player's hero", () => {
+    const { e, r } = drawn("item_cursed#0", [], ["hero_bard#0"]);
+    const after = passAll(e, answer(e, r.state, ACCEPT).state);
+    expect(party(after.state, "p2")[0]!.equippedItem).toBe("item_cursed#0");
+  });
+
+  it("does nothing for a drawn card that isn't an item, or an item with no hero to go on", () => {
+    expect(drawn("mod#0").r.state.pendingDecision).toBeNull();
+    const noHero = drawn("item_plain#0", []);
+    expect(noHero.r.state.pendingDecision).toBeNull();
+    expect(hand(noHero.r.state, "p1")).toContain("item_plain#0");
+  });
+});
+
+describe("mayPlayDrawnMagic", () => {
+  /** A Magic card that draws two cards. */
+  const MAGIC = { id: "magic_draw", type: "magic", name: "Drawing magic", text: "", copies: 1, effect: { op: "draw", who: "self", amount: 2 } };
+
+  /** Every leader lets its owner play a Magic card they draw; p1 draws `card`. */
+  function drawn(card: string) {
+    const e = leadersWith({ hook: "onCardDrawn", handler: "mayPlayDrawnMagic" }, defsWith({}, 0, [MAGIC]));
+    const state = begin(e);
+    state.mainDeck = [card, ...state.mainDeck.filter((c) => c !== card)];
+    const r = act(e, state, { type: "DRAW_CARD", player: "p1" });
+    return { e, r, ap: r.state.actionPoints, size: hand(r.state, "p1").length };
+  }
+
+  it("lets the drawer play a drawn Magic card at once, for free, Challenge Window and all", () => {
+    const { e, r, ap, size } = drawn("magic_draw#0");
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    const accepted = answer(e, r.state, ACCEPT);
+    expect(awaiting(e, accepted.state)).toEqual(["p2"]);
+    const after = passAll(e, accepted.state);
+    expect(hand(after.state, "p1")).not.toContain("magic_draw#0");
+    expect(after.state.discardPile).toContain("magic_draw#0");
+    // The Magic card left the hand, and its effect drew two.
+    expect(hand(after.state, "p1")).toHaveLength(size + 1);
+    expect(after.state.actionPoints).toBe(ap);
+  });
+
+  it("keeps the Magic card in hand when the drawer declines", () => {
+    const { e, r } = drawn("magic_draw#0");
+    const after = answer(e, r.state, DECLINE);
+    expect(hand(after.state, "p1")).toContain("magic_draw#0");
+    expect(after.state.pendingDecision).toBeNull();
+    expect(after.state.stack).toEqual([]);
+  });
+
+  it("does nothing for a drawn card that isn't a Magic card", () => {
+    expect(drawn("item_plain#0").r.state.pendingDecision).toBeNull();
+    expect(drawn("mod#0").r.state.pendingDecision).toBeNull();
+  });
+});
+
+describe("revealDrawnModifierToDraw", () => {
+  /** Every leader lets its owner reveal a Modifier they draw to draw another; p1 draws `first`, then `second`. */
+  function drawn(first: string, second = "item_plain#0") {
+    const e = leadersWith({ hook: "onCardDrawn", handler: "revealDrawnModifierToDraw" }, defsWith());
+    const state = begin(e);
+    state.mainDeck = [first, second, ...state.mainDeck.filter((c) => c !== first && c !== second)];
+    const r = act(e, state, { type: "DRAW_CARD", player: "p1" });
+    return { e, r, ap: r.state.actionPoints, size: hand(r.state, "p1").length };
+  }
+
+  it("lets the drawer reveal a drawn Modifier card to draw a second card", () => {
+    const { e, r, ap, size } = drawn("mod#0");
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    const after = answer(e, r.state, ACCEPT);
+    expect(after.events).toContainEqual(expect.objectContaining({ type: "CARD_REVEALED", player: "p1", card: { id: "mod#0", def: "mod" } }));
+    expect(hand(after.state, "p1")).toEqual(expect.arrayContaining(["mod#0", "item_plain#0"]));
+    expect(hand(after.state, "p1")).toHaveLength(size + 1);
+    expect(after.state.actionPoints).toBe(ap);
+    expect(after.state.pendingDecision).toBeNull();
+    expect(after.state.stack).toEqual([]);
+  });
+
+  it("asks again when the second card is a Modifier too", () => {
+    const { e, r } = drawn("mod#0", "mod#1");
+    const again = answer(e, r.state, ACCEPT);
+    expect(decision(again.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    expect(hand(answer(e, again.state, DECLINE).state, "p1")).toContain("mod#1");
+  });
+
+  it("draws nothing more when the drawer declines", () => {
+    const { e, r, size } = drawn("mod#0");
+    const after = answer(e, r.state, DECLINE);
+    expect(after.events.some((ev) => ev.type === "CARD_REVEALED")).toBe(false);
+    expect(hand(after.state, "p1")).toHaveLength(size);
+    expect(after.state.stack).toEqual([]);
+  });
+
+  it("does nothing for a drawn card that isn't a Modifier", () => {
+    expect(drawn("item_plain#0", "mod#0").r.state.pendingDecision).toBeNull();
+  });
+});
