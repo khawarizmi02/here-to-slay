@@ -391,3 +391,66 @@ describe("challengerDiscards", () => {
     expect(hand(state, "p2")).toEqual(["mod#0"]);
   });
 });
+
+describe("stealInsteadOfDestroy", () => {
+  /** A monster whose reward lets its slayer steal each hero they would destroy instead. */
+  const GREEDY_MONSTER = {
+    id: "monster_greedy",
+    type: "monster",
+    name: "Greedy monster",
+    text: "",
+    copies: 1,
+    requirement: { kind: "none" },
+    slayAt: 8,
+    defeatAt: 4,
+    penalty: { op: "discard", who: "self", amount: 1, chosenBy: "self" },
+    reward: { hook: "beforeHeroDestroyed", handler: "stealInsteadOfDestroy" },
+  };
+  const DESTROY = { op: "destroy", target: { owner: "other", chosenBy: "self" } } as const;
+
+  /** `slayer` has slain the monster; p1 rolls a hero that destroys p2's hero. */
+  function destroyWith(slayer: "p1" | "p2", setup: (state: GameState) => GameState = (s) => s) {
+    const e = createRoomEngine(defsWith({ destroyer: DESTROY }, 0, [GREEDY_MONSTER]));
+    let state = begin(e);
+    state.monsterDeck = state.monsterDeck.filter((m) => m !== "monster_greedy#0");
+    state.activeMonsters = state.activeMonsters.filter((m) => m !== "monster_greedy#0");
+    state.players.find((p) => p.id === slayer)!.slainMonsters.push("monster_greedy#0");
+    state = setup(inParty(state, "p2", "hero_bard#0"));
+    return { e, r: rollHero(e, state, "destroyer") };
+  }
+
+  it("asks the destroyer whether to steal the hero instead, and steals it on Accept", () => {
+    const { e, r } = destroyWith("p1");
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    const after = answer(e, r.state, ACCEPT);
+    expect(party(after.state, "p1").map((h) => h.instanceId)).toContain("hero_bard#0");
+    expect(party(after.state, "p2")).toEqual([]);
+    expect(after.state.discardPile).not.toContain("hero_bard#0");
+    expect(after.events.some((ev) => ev.type === "HERO_STOLEN")).toBe(true);
+    expect(after.events.some((ev) => ev.type === "HERO_DESTROYED")).toBe(false);
+    expect(after.state.stack).toEqual([]);
+  });
+
+  it("destroys the hero as usual on Decline", () => {
+    const { e, r } = destroyWith("p1");
+    const after = answer(e, r.state, DECLINE);
+    expect(after.state.discardPile).toContain("hero_bard#0");
+    expect(after.events.some((ev) => ev.type === "HERO_DESTROYED")).toBe(true);
+    expect(after.state.pendingDecision).toBeNull();
+  });
+
+  it("does nothing when someone else destroys the slayer's hero", () => {
+    const { r } = destroyWith("p2");
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.discardPile).toContain("hero_bard#0");
+  });
+
+  it("asks nothing, and destroys the hero, when its party is protected from steals", () => {
+    const { r } = destroyWith("p1", (s) => {
+      s.players.find((p) => p.id === "p2")!.protectedFrom.push("steal");
+      return s;
+    });
+    expect(r.state.pendingDecision).toBeNull();
+    expect(r.state.discardPile).toContain("hero_bard#0");
+  });
+});

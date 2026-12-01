@@ -1,6 +1,9 @@
 import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
+import { heroDef } from "./heroes.js";
+import { stealHero, unprotected } from "./party.js";
+import { playerState } from "./players.js";
 import { ask, effectFrame, sourceName } from "./stack.js";
-import type { CardIndex, EffectFrame, GameEvent, GameState, ModifierWindowFrame, ProtectAgainst } from "./types.js";
+import { ACCEPT, DECLINE, type CardIndex, type EffectFrame, type GameEvent, type GameState, type ModifierWindowFrame, type ProtectAgainst } from "./types.js";
 
 /*
  * Passive handlers (TECHNICAL_DESIGN.md §5.4): what a passive runs when the
@@ -22,6 +25,7 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
   bonusWhenOthersModifyYourRoll,
   mayDrawOnHeroSuccess,
   challengerDiscards,
+  stealInsteadOfDestroy,
 };
 
 /** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
@@ -104,6 +108,39 @@ function challengerDiscards(_defs: CardIndex, state: GameState, frame: EffectFra
   state.stack.push(effectFrame({ op: "discard", who: "self", amount: 1, chosenBy: "discarder" }, frame.controller, by, frame.source));
 }
 
+/** The options of a "you may" Decision: Decline always comes first (§6.4). */
+const YOU_MAY = [
+  { id: DECLINE, label: "Decline" },
+  { id: ACCEPT, label: "Accept" },
+];
+
+/**
+ * beforeHeroDestroyed: when the controller would destroy another player's
+ * hero, they may steal it instead, a "you may" Decision. Not asked if the
+ * hero has already left that party, or the party is protected from steals.
+ */
+function stealInsteadOfDestroy(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const { by, owner, target } = frame.hook!;
+  if (
+    by !== frame.controller ||
+    owner === undefined ||
+    owner === frame.controller ||
+    target === undefined ||
+    unprotected(state, [{ owner, hero: target }], "steal").length === 0 ||
+    !playerState(state, owner).party.some((h) => h.instanceId === target)
+  ) {
+    state.stack.pop();
+    return;
+  }
+  if (!("steal" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: steal ${heroDef(defs, state, target)!.name} instead of destroying it?`;
+    ask(defs, state, frame, "steal", { player: frame.controller, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  if (frame.bindings.steal === ACCEPT) stealHero(defs, state, frame.controller, owner, target, events);
+}
+
 /**
  * Handlers the local card data already names, each waiting on its own
  * issue. They load, so the cards naming them still play, but throw if they
@@ -114,7 +151,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  stealInsteadOfDestroy: "#142",
   mayDrawWhenHeroDestroyed: "#144",
   mayPlayDrawnItem: "#145",
   mayPlayDrawnMagic: "#146",
