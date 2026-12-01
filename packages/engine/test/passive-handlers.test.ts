@@ -572,3 +572,43 @@ describe("mayPlayDrawnItem", () => {
     expect(hand(noHero.r.state, "p1")).toContain("item_plain#0");
   });
 });
+
+describe("mayPlayDrawnMagic", () => {
+  /** A Magic card that draws two cards. */
+  const MAGIC = { id: "magic_draw", type: "magic", name: "Drawing magic", text: "", copies: 1, effect: { op: "draw", who: "self", amount: 2 } };
+
+  /** Every leader lets its owner play a Magic card they draw; p1 draws `card`. */
+  function drawn(card: string) {
+    const e = leadersWith({ hook: "onCardDrawn", handler: "mayPlayDrawnMagic" }, defsWith({}, 0, [MAGIC]));
+    const state = begin(e);
+    state.mainDeck = [card, ...state.mainDeck.filter((c) => c !== card)];
+    const r = act(e, state, { type: "DRAW_CARD", player: "p1" });
+    return { e, r, ap: r.state.actionPoints, size: hand(r.state, "p1").length };
+  }
+
+  it("lets the drawer play a drawn Magic card at once, for free, Challenge Window and all", () => {
+    const { e, r, ap, size } = drawn("magic_draw#0");
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    const accepted = answer(e, r.state, ACCEPT);
+    expect(awaiting(e, accepted.state)).toEqual(["p2"]);
+    const after = passAll(e, accepted.state);
+    expect(hand(after.state, "p1")).not.toContain("magic_draw#0");
+    expect(after.state.discardPile).toContain("magic_draw#0");
+    // The Magic card left the hand, and its effect drew two.
+    expect(hand(after.state, "p1")).toHaveLength(size + 1);
+    expect(after.state.actionPoints).toBe(ap);
+  });
+
+  it("keeps the Magic card in hand when the drawer declines", () => {
+    const { e, r } = drawn("magic_draw#0");
+    const after = answer(e, r.state, DECLINE);
+    expect(hand(after.state, "p1")).toContain("magic_draw#0");
+    expect(after.state.pendingDecision).toBeNull();
+    expect(after.state.stack).toEqual([]);
+  });
+
+  it("does nothing for a drawn card that isn't a Magic card", () => {
+    expect(drawn("item_plain#0").r.state.pendingDecision).toBeNull();
+    expect(drawn("mod#0").r.state.pendingDecision).toBeNull();
+  });
+});

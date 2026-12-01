@@ -1,4 +1,4 @@
-import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
+import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type CardType, type Effect, type PassiveAbility } from "@here-to-slay/cards";
 import { heroDef } from "./heroes.js";
 import { stealHero, unprotected } from "./party.js";
 import { playerState } from "./players.js";
@@ -28,6 +28,7 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
   stealInsteadOfDestroy,
   mayDrawWhenHeroDestroyed,
   mayPlayDrawnItem,
+  mayPlayDrawnMagic,
 };
 
 /** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
@@ -117,8 +118,22 @@ function mayDrawWhenHeroDestroyed(_defs: CardIndex, state: GameState, frame: Eff
  * it has no hero to go on, or has already left their hand.
  */
 function mayPlayDrawnItem(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  mayPlayDrawn(defs, state, frame, ["item", "cursedItem"], events);
+}
+
+/**
+ * onCardDrawn: each time the controller draws a Magic card, they may play it
+ * at once, for free, Challenge Window and all. Not asked if it has already
+ * left their hand.
+ */
+function mayPlayDrawnMagic(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  mayPlayDrawn(defs, state, frame, ["magic"], events);
+}
+
+/** onCardDrawn: the controller may play the drawn card for free if it is one of `cardTypes`. */
+function mayPlayDrawn(defs: CardIndex, state: GameState, frame: EffectFrame, cardTypes: readonly CardType[], events: GameEvent[]): void {
   const { card } = frame.hook!;
-  const played = mayPlayOneFree(defs, state, frame, card === undefined ? [] : [card], ["item", "cursedItem"], "drawn", events);
+  const played = mayPlayOneFree(defs, state, frame, card === undefined ? [] : [card], cardTypes, "drawn", events);
   if (played === undefined) return;
   state.stack.pop();
   played?.();
@@ -178,7 +193,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  mayPlayDrawnMagic: "#146",
   revealDrawnModifierToDraw: "#147",
   heroesCannotBeDestroyed: "#148",
   itemsCannotBeChallenged: "#149",
