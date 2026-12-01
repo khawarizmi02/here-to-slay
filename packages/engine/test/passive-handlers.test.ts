@@ -612,3 +612,45 @@ describe("mayPlayDrawnMagic", () => {
     expect(drawn("mod#0").r.state.pendingDecision).toBeNull();
   });
 });
+
+describe("revealDrawnModifierToDraw", () => {
+  /** Every leader lets its owner reveal a Modifier they draw to draw another; p1 draws `first`, then `second`. */
+  function drawn(first: string, second = "item_plain#0") {
+    const e = leadersWith({ hook: "onCardDrawn", handler: "revealDrawnModifierToDraw" }, defsWith());
+    const state = begin(e);
+    state.mainDeck = [first, second, ...state.mainDeck.filter((c) => c !== first && c !== second)];
+    const r = act(e, state, { type: "DRAW_CARD", player: "p1" });
+    return { e, r, ap: r.state.actionPoints, size: hand(r.state, "p1").length };
+  }
+
+  it("lets the drawer reveal a drawn Modifier card to draw a second card", () => {
+    const { e, r, ap, size } = drawn("mod#0");
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    const after = answer(e, r.state, ACCEPT);
+    expect(after.events).toContainEqual(expect.objectContaining({ type: "CARD_REVEALED", player: "p1", card: { id: "mod#0", def: "mod" } }));
+    expect(hand(after.state, "p1")).toEqual(expect.arrayContaining(["mod#0", "item_plain#0"]));
+    expect(hand(after.state, "p1")).toHaveLength(size + 1);
+    expect(after.state.actionPoints).toBe(ap);
+    expect(after.state.pendingDecision).toBeNull();
+    expect(after.state.stack).toEqual([]);
+  });
+
+  it("asks again when the second card is a Modifier too", () => {
+    const { e, r } = drawn("mod#0", "mod#1");
+    const again = answer(e, r.state, ACCEPT);
+    expect(decision(again.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    expect(hand(answer(e, again.state, DECLINE).state, "p1")).toContain("mod#1");
+  });
+
+  it("draws nothing more when the drawer declines", () => {
+    const { e, r, size } = drawn("mod#0");
+    const after = answer(e, r.state, DECLINE);
+    expect(after.events.some((ev) => ev.type === "CARD_REVEALED")).toBe(false);
+    expect(hand(after.state, "p1")).toHaveLength(size);
+    expect(after.state.stack).toEqual([]);
+  });
+
+  it("does nothing for a drawn card that isn't a Modifier", () => {
+    expect(drawn("item_plain#0", "mod#0").r.state.pendingDecision).toBeNull();
+  });
+});

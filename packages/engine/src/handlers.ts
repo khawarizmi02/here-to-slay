@@ -29,6 +29,7 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
   mayDrawWhenHeroDestroyed,
   mayPlayDrawnItem,
   mayPlayDrawnMagic,
+  revealDrawnModifierToDraw,
 };
 
 /** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
@@ -140,6 +141,28 @@ function mayPlayDrawn(defs: CardIndex, state: GameState, frame: EffectFrame, car
 }
 
 /**
+ * onCardDrawn: each time the controller draws a Modifier card, they may
+ * reveal it and draw a second card, a "you may" Decision. Not asked if it
+ * has already left their hand.
+ */
+function revealDrawnModifierToDraw(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const { card } = frame.hook!;
+  if (card === undefined || defs.get(state.cards[card]!)?.type !== "modifier" || !playerState(state, frame.controller).hand.includes(card)) {
+    state.stack.pop();
+    return;
+  }
+  if (!("reveal" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: reveal the Modifier you drew to draw a second card?`;
+    ask(defs, state, frame, "reveal", { player: frame.controller, kind: "confirmOptional", prompt, options: YOU_MAY, discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  if (frame.bindings.reveal !== ACCEPT) return;
+  events.push({ type: "CARD_REVEALED", player: frame.controller, card: { id: card, def: state.cards[card]! } });
+  state.stack.push(effectFrame({ op: "draw", who: "self", amount: 1 }, frame.controller, frame.controller, frame.source));
+}
+
+/**
  * onChallenged: each time another player challenges the controller, that
  * player discards a card of their choice. An empty hand discards nothing.
  */
@@ -193,7 +216,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  revealDrawnModifierToDraw: "#147",
   heroesCannotBeDestroyed: "#148",
   itemsCannotBeChallenged: "#149",
 };

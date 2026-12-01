@@ -495,6 +495,7 @@ The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card load
 | `mayDrawWhenHeroDestroyed` | `onHeroLeaveParty` | Each time a hero in the controller's party is destroyed, they may draw a card (an `optional` draw, a `confirmOptional` Decision). A hero sacrificed or stolen does nothing. |
 | `mayPlayDrawnItem` | `onCardDrawn` | Each time the controller draws an Item card (Cursed or not), they may play it at once for free, as a free `playFromHand` would: a `confirmOptional` Decision, then a `chooseHero` for its hero; its Challenge Window opens as usual. Not asked if it has no hero to go on. |
 | `mayPlayDrawnMagic` | `onCardDrawn` | Each time the controller draws a Magic card, they may play it at once for free, as a free `playFromHand` would (a `confirmOptional` Decision); its Challenge Window opens as usual. |
+| `revealDrawnModifierToDraw` | `onCardDrawn` | Each time the controller draws a Modifier card, they may reveal it and draw a second card (a `confirmOptional` Decision). Not asked if it has already left their hand. |
 
 ### 5.5 Extensibility for expansions
 - New classes: extend `HeroClass` and update `classesToWin`.
