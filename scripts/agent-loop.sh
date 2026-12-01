@@ -83,6 +83,12 @@ for ((n = first; n <= last; n++)); do
   log "#$n: running the agent"
   ran=$((ran + 1))
   before=$(git rev-parse HEAD)
+  # The agent may edit the private local cards, which git can't restore: keep a copy first.
+  if [[ -d packages/cards/local ]]; then
+    backup="$LOG_DIR/local-backup-$n-$(date +%Y%m%d-%H%M%S)"
+    cp -r packages/cards/local "$backup"
+    log "#$n: local cards backed up to $backup"
+  fi
   prompt=$(sed "s/{{ISSUE}}/$n/g" scripts/agent-prompt.md)
   set +e
   claude -p "$prompt" \

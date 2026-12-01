@@ -1,10 +1,10 @@
 import { CardLoadError, loadCardDefs, type CardDef } from "@here-to-slay/cards";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PASSIVE_HANDLERS, PENDING_PASSIVE_HANDLERS, type PassiveHandler } from "../src/handlers.js";
-import { createRoomEngine, type GameState } from "../src/index.js";
+import { ACCEPT, DECLINE, createRoomEngine, type GameState } from "../src/index.js";
 import { stealHero } from "../src/party.js";
 import { players, smallSet } from "./cards.js";
-import { act, awaiting, defsWith, dice, give, inParty, party, rollHero } from "./scenario.js";
+import { act, answer, awaiting, decision, defsWith, dice, give, hand, inParty, party, rollHero } from "./scenario.js";
 
 /** What each fixture handler run saw: who controls it, the card granting it, and its hook's context. */
 const runs: { controller: string; source: string; hook: unknown }[] = [];
@@ -102,6 +102,22 @@ describe("hook points for handlers", () => {
     state = act(e, rolled.state, { type: "PLAY_MODIFIER", player: "p2", card: "mod#0", value: 2, roll }).state;
     const hook = { card: "mod#0", by: "p2", roll, roller: "p1" };
     expect(runs.map((r) => [r.controller, r.hook])).toEqual([["p2", hook], ["p1", hook]]);
+    expect(awaiting(e, state)).toEqual(["p1", "p2"]);
+  });
+
+  it("onModifierPlayed with an optional draw (no handler) lets each owner draw when anyone plays a Modifier", () => {
+    const e = leadersWith({ hook: "onModifierPlayed", effect: { op: "optional", chooser: "self", effect: { op: "draw", who: "self", amount: 1 } } });
+    let state = give(dice(inParty(begin(e), "p1", "hero_bard#0"), 4, 3), "p2", "mod#0");
+    const rolled = act(e, state, { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_bard#0" });
+    const roll = rolled.events.flatMap((ev) => (ev.type === "DICE_ROLLED" ? [ev.roll] : []))[0]!;
+    state = act(e, rolled.state, { type: "PLAY_MODIFIER", player: "p2", card: "mod#0", value: 2, roll }).state;
+    const before = { p1: hand(state, "p1").length, p2: hand(state, "p2").length };
+    // Whoever played it is asked first, then the others in turn order: p2 draws, p1 declines.
+    expect(decision(state)).toMatchObject({ player: "p2", kind: "confirmOptional" });
+    state = answer(e, state, ACCEPT).state;
+    expect(decision(state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    state = answer(e, state, DECLINE).state;
+    expect({ p1: hand(state, "p1").length, p2: hand(state, "p2").length }).toEqual({ p1: before.p1, p2: before.p2 + 1 });
     expect(awaiting(e, state)).toEqual(["p1", "p2"]);
   });
 

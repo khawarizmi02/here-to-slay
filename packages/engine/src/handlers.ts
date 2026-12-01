@@ -33,7 +33,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   mayDrawOnHeroSuccess: "#140",
   challengerDiscards: "#141",
   stealInsteadOfDestroy: "#142",
-  mayDrawOnAnyModifier: "#143",
   mayDrawWhenHeroDestroyed: "#144",
   mayPlayDrawnItem: "#145",
   mayPlayDrawnMagic: "#146",
