@@ -341,3 +341,53 @@ describe("mayDrawOnHeroSuccess", () => {
     expect(hand(state, "p1").length).toBe(before);
   });
 });
+
+describe("challengerDiscards", () => {
+  /** A monster whose reward makes each player who challenges its slayer discard a card. */
+  const PUNISHING_MONSTER = {
+    id: "monster_punishing",
+    type: "monster",
+    name: "Punishing monster",
+    text: "",
+    copies: 1,
+    requirement: { kind: "none" },
+    slayAt: 8,
+    defeatAt: 4,
+    penalty: { op: "discard", who: "self", amount: 1, chosenBy: "self" },
+    reward: { hook: "onChallenged", handler: "challengerDiscards" },
+  };
+
+  /** `slayer` has slain the monster; p1 plays a hero, and p2 challenges it, holding `extra` too. Hands start empty. */
+  function challenge(slayer: "p1" | "p2", extra: string[]) {
+    const e = createRoomEngine(defsWith({}, 0, [PUNISHING_MONSTER]));
+    let state = begin(e);
+    state.monsterDeck = state.monsterDeck.filter((m) => m !== "monster_punishing#0");
+    state.activeMonsters = state.activeMonsters.filter((m) => m !== "monster_punishing#0");
+    state.players.find((p) => p.id === slayer)!.slainMonsters.push("monster_punishing#0");
+    for (const p of state.players) p.hand = [];
+    state = give(give(state, "p1", "hero_bard#0"), "p2", "challenge#0", ...extra);
+    state = act(e, state, { type: "PLAY_HERO", player: "p1", card: "hero_bard#0" }).state;
+    return { e, state: act(e, state, { type: "PLAY_CHALLENGE", player: "p2", card: "challenge#0" }).state };
+  }
+
+  it("has the player who challenges the slayer discard a card of their choice", () => {
+    const { e, state } = challenge("p1", ["mod#0", "mod#1"]);
+    expect(decision(state)).toMatchObject({ player: "p2", kind: "chooseCardFromHand", discard: true });
+    const r = answer(e, state, "mod#1");
+    expect(hand(r.state, "p2")).toEqual(["mod#0"]);
+    expect(r.state.discardPile).toContain("mod#1");
+    expect(r.state.stack.some((f) => f.kind === "challengeDuel")).toBe(true);
+  });
+
+  it("asks nothing when the challenger's hand is empty, and the duel goes on", () => {
+    const { state } = challenge("p1", []);
+    expect(state.pendingDecision?.kind).not.toBe("chooseCardFromHand");
+    expect(state.stack.some((f) => f.kind === "challengeDuel")).toBe(true);
+  });
+
+  it("does nothing when the slayer is the one challenging", () => {
+    const { state } = challenge("p2", ["mod#0"]);
+    expect(state.pendingDecision?.kind).not.toBe("chooseCardFromHand");
+    expect(hand(state, "p2")).toEqual(["mod#0"]);
+  });
+});

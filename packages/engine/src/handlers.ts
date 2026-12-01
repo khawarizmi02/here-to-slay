@@ -21,6 +21,7 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
   discardOnHeroSuccess,
   bonusWhenOthersModifyYourRoll,
   mayDrawOnHeroSuccess,
+  challengerDiscards,
 };
 
 /** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
@@ -93,6 +94,17 @@ function mayDrawOnHeroSuccess(_defs: CardIndex, state: GameState, frame: EffectF
 }
 
 /**
+ * onChallenged: each time another player challenges the controller, that
+ * player discards a card of their choice. An empty hand discards nothing.
+ */
+function challengerDiscards(_defs: CardIndex, state: GameState, frame: EffectFrame): void {
+  state.stack.pop();
+  const { by } = frame.hook!;
+  if (by === undefined || by === frame.controller) return;
+  state.stack.push(effectFrame({ op: "discard", who: "self", amount: 1, chosenBy: "discarder" }, frame.controller, by, frame.source));
+}
+
+/**
  * Handlers the local card data already names, each waiting on its own
  * issue. They load, so the cards naming them still play, but throw if they
  * ever run. Until then those cards keep them on a `modifyRollTotal` passive
@@ -102,7 +114,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  challengerDiscards: "#141",
   stealInsteadOfDestroy: "#142",
   mayDrawWhenHeroDestroyed: "#144",
   mayPlayDrawnItem: "#145",
