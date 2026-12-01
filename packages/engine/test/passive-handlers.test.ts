@@ -175,3 +175,39 @@ describe("hook points for handlers", () => {
     });
   });
 });
+
+describe("modifierPlusMinusOne", () => {
+  /** p1 rolls 7 for a hero, then `by` plays a +2 Modifier on it, with every Party Leader granting the passive. */
+  function modifierOnRoll(by: "p1" | "p2") {
+    const e = leadersWith({ hook: "onModifierPlayed", handler: "modifierPlusMinusOne" });
+    let state = give(dice(inParty(begin(e), "p1", "hero_bard#0"), 4, 3), by, "mod#0");
+    const rolled = act(e, state, { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_bard#0" });
+    const roll = rolled.events.flatMap((ev) => (ev.type === "DICE_ROLLED" ? [ev.roll] : []))[0]!;
+    state = act(e, rolled.state, { type: "PLAY_MODIFIER", player: by, card: "mod#0", value: 2, roll }).state;
+    return { e, state };
+  }
+
+  /** The total of the one roll in the open Modifier Window. */
+  function total(state: GameState): number {
+    const window = state.stack.find((f) => f.kind === "modifierWindow");
+    if (window?.kind !== "modifierWindow") throw new Error("No Modifier Window is open");
+    return window.rolls[0]!.total;
+  }
+
+  it("asks whoever played the Modifier, and only them, for +1 or -1 on that roll", () => {
+    const { e, state } = modifierOnRoll("p2");
+    expect(decision(state)).toMatchObject({ player: "p2", kind: "chooseOption", options: [{ id: "1", label: "+1" }, { id: "-1", label: "-1" }] });
+    const r = answer(e, state, "-1");
+    expect(total(r.state)).toBe(7 + 2 - 1);
+    expect(r.events).toContainEqual(expect.objectContaining({ type: "ROLL_ADJUSTED", player: "p2", value: -1, total: 8 }));
+    // p1's own passive didn't fire for p2's Modifier, and the window is open again to everyone.
+    expect(r.state.pendingDecision).toBeNull();
+    expect(awaiting(e, r.state)).toEqual(["p1", "p2"]);
+  });
+
+  it("works on the controller's own roll too", () => {
+    const { e, state } = modifierOnRoll("p1");
+    expect(decision(state)).toMatchObject({ player: "p1", kind: "chooseOption" });
+    expect(total(answer(e, state, "1").state)).toBe(7 + 2 + 1);
+  });
+});

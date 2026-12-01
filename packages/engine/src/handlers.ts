@@ -1,5 +1,6 @@
 import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
-import type { CardIndex, EffectFrame, GameEvent, GameState, ProtectAgainst } from "./types.js";
+import { ask, sourceName } from "./stack.js";
+import type { CardIndex, EffectFrame, GameEvent, GameState, ModifierWindowFrame, ProtectAgainst } from "./types.js";
 
 /*
  * Passive handlers (TECHNICAL_DESIGN.md §5.4): what a passive runs when the
@@ -15,7 +16,39 @@ import type { CardIndex, EffectFrame, GameEvent, GameState, ProtectAgainst } fro
 export type PassiveHandler = (defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]) => void;
 
 /** The passive handlers the engine runs, by name. */
-export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {};
+export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
+  modifierPlusMinusOne,
+};
+
+/** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
+const PLUS_OR_MINUS_ONE = [
+  { id: "1", label: "+1" },
+  { id: "-1", label: "-1" },
+];
+
+/**
+ * onModifierPlayed: when the controller played the Modifier, they choose
+ * +1 or -1, added to the roll it went on while its Modifier Window is still open.
+ */
+function modifierPlusMinusOne(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const { by, roll: rollId } = frame.hook!;
+  if (by !== frame.controller) {
+    state.stack.pop();
+    return;
+  }
+  if (!("value" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: +1 or -1 to the roll?`;
+    ask(defs, state, frame, "value", { player: frame.controller, kind: "chooseOption", prompt, options: PLUS_OR_MINUS_ONE, discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  const windows = state.stack.filter((f): f is ModifierWindowFrame => f.kind === "modifierWindow");
+  const roll = windows.flatMap((w) => w.rolls).find((r) => r.roll === rollId);
+  if (roll === undefined) return;
+  const value = Number(frame.bindings.value);
+  roll.total += value;
+  events.push({ type: "ROLL_ADJUSTED", player: frame.controller, card: { id: frame.source, def: state.cards[frame.source]! }, roll: rollId!, value, total: roll.total });
+}
 
 /**
  * Handlers the local card data already names, each waiting on its own
@@ -24,7 +57,6 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {};
  * with no value, which adds nothing.
  */
 export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
-  modifierPlusMinusOne: "#134",
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",

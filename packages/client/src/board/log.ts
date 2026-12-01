@@ -59,6 +59,8 @@ export function logLine(event: GameEvent, view: PlayerView, cards: CardLookup): 
     }
     case "MODIFIER_PLAYED":
       return `${who(event.player)} played ${cards.name(event.card)} ${plus(event.value)}: the roll is now ${event.total}`;
+    case "ROLL_ADJUSTED":
+      return `${cards.name(event.card)} gave the roll ${plus(event.value)}: it is now ${event.total}`;
     case "ROLL_RESOLVED":
       if (event.rollKind === "heroEffect") return `${cards.name(event.hero)}'s roll of ${event.total} ${event.succeeded ? "succeeded" : "failed"}`;
       return {
