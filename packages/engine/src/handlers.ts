@@ -1,5 +1,6 @@
 import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
-import type { CardIndex, EffectFrame, GameEvent, GameState, ProtectAgainst } from "./types.js";
+import { ask, effectFrame, sourceName } from "./stack.js";
+import type { CardIndex, EffectFrame, GameEvent, GameState, ModifierWindowFrame, ProtectAgainst } from "./types.js";
 
 /*
  * Passive handlers (TECHNICAL_DESIGN.md §5.4): what a passive runs when the
@@ -15,7 +16,81 @@ import type { CardIndex, EffectFrame, GameEvent, GameState, ProtectAgainst } fro
 export type PassiveHandler = (defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]) => void;
 
 /** The passive handlers the engine runs, by name. */
-export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {};
+export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
+  modifierPlusMinusOne,
+  discardOnHeroSuccess,
+  bonusWhenOthersModifyYourRoll,
+  mayDrawOnHeroSuccess,
+};
+
+/** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
+const PLUS_OR_MINUS_ONE = [
+  { id: "1", label: "+1" },
+  { id: "-1", label: "-1" },
+];
+
+/**
+ * onModifierPlayed: when the controller played the Modifier, they choose
+ * +1 or -1, added to the roll it went on while its Modifier Window is still open.
+ */
+function modifierPlusMinusOne(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const { by, roll: rollId } = frame.hook!;
+  if (by !== frame.controller) {
+    state.stack.pop();
+    return;
+  }
+  if (!("value" in frame.bindings)) {
+    const prompt = `${sourceName(defs, state, frame)}: +1 or -1 to the roll?`;
+    ask(defs, state, frame, "value", { player: frame.controller, kind: "chooseOption", prompt, options: PLUS_OR_MINUS_ONE, discard: false }, events);
+    return;
+  }
+  state.stack.pop();
+  adjustRoll(state, frame, rollId!, Number(frame.bindings.value), events);
+}
+
+/**
+ * onModifierPlayed: when another player played the Modifier on one of the
+ * controller's rolls, +1 to that roll while its Modifier Window is still open.
+ */
+function bonusWhenOthersModifyYourRoll(_defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  state.stack.pop();
+  const { by, roll, roller } = frame.hook!;
+  if (roller !== frame.controller || by === frame.controller) return;
+  adjustRoll(state, frame, roll!, 1, events);
+}
+
+/** Adds `value` to the roll `rollId`, if it is still in an open Modifier Window, for the passive on `frame`. */
+function adjustRoll(state: GameState, frame: EffectFrame, rollId: string, value: number, events: GameEvent[]): void {
+  const windows = state.stack.filter((f): f is ModifierWindowFrame => f.kind === "modifierWindow");
+  const roll = windows.flatMap((w) => w.rolls).find((r) => r.roll === rollId);
+  if (roll === undefined) return;
+  roll.total += value;
+  events.push({ type: "ROLL_ADJUSTED", player: frame.controller, card: { id: frame.source, def: state.cards[frame.source]! }, roll: rollId, value, total: roll.total });
+}
+
+/**
+ * afterRoll: when a roll for the effect of the hero carrying it succeeds,
+ * its controller discards a card of their choice. A failed roll, or an
+ * empty hand, does nothing.
+ */
+function discardOnHeroSuccess(_defs: CardIndex, state: GameState, frame: EffectFrame): void {
+  state.stack.pop();
+  const { rollKind, succeeded } = frame.hook!;
+  if (rollKind !== "heroEffect" || succeeded !== true) return;
+  state.stack.push(effectFrame({ op: "discard", who: "self", amount: 1, chosenBy: "discarder" }, frame.controller, frame.controller, frame.source));
+}
+
+/**
+ * afterRoll: when a roll for a hero's effect succeeds, its controller may
+ * draw a card. A failed roll, or any other roll, does nothing.
+ */
+function mayDrawOnHeroSuccess(_defs: CardIndex, state: GameState, frame: EffectFrame): void {
+  state.stack.pop();
+  const { rollKind, succeeded } = frame.hook!;
+  if (rollKind !== "heroEffect" || succeeded !== true) return;
+  const draw = { op: "optional", chooser: "self", effect: { op: "draw", who: "self", amount: 1 } } as const;
+  state.stack.push(effectFrame(draw, frame.controller, frame.controller, frame.source));
+}
 
 /**
  * Handlers the local card data already names, each waiting on its own
@@ -24,13 +99,9 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {};
  * with no value, which adds nothing.
  */
 export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
-  modifierPlusMinusOne: "#134",
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  discardOnHeroSuccess: "#138",
-  bonusWhenOthersModifyYourRoll: "#139",
-  mayDrawOnHeroSuccess: "#140",
   challengerDiscards: "#141",
   stealInsteadOfDestroy: "#142",
   mayDrawWhenHeroDestroyed: "#144",

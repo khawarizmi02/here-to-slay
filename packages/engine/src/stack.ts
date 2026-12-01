@@ -123,7 +123,7 @@ function magic(defs: CardIndex, state: GameState, frame: MagicFrame, events: Gam
  * A Decision with one option or none resolves straight away (§6.4), so the
  * caller returns either way and is stepped again.
  */
-function ask(
+export function ask(
   defs: CardIndex,
   state: GameState,
   frame: EffectFrame | FreeRollFrame,
@@ -1311,7 +1311,7 @@ function matchesFilter(state: GameState, me: PlayerId, id: PlayerId, filter: Pla
   }
 }
 
-function sourceName(defs: CardIndex, state: GameState, frame: EffectFrame): string {
+export function sourceName(defs: CardIndex, state: GameState, frame: EffectFrame): string {
   return defs.get(state.cards[frame.source]!)?.name ?? "Effect";
 }
 

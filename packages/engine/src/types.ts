@@ -396,6 +396,8 @@ export type GameEvent =
     ))
   /** `player` discarded `card`, a Modifier, adding `value` to `roll`, which now totals `total`. */
   | { type: "MODIFIER_PLAYED"; player: PlayerId; card: CardView; roll: string; value: number; total: number }
+  /** `player`'s passive on `card` added `value` to `roll`, still in its Modifier Window, which now totals `total`. */
+  | { type: "ROLL_ADJUSTED"; player: PlayerId; card: CardView; roll: string; value: number; total: number }
   /**
    * A hero or monster roll's Modifier Window closed at its final `total`. A
    * hero's effect roll succeeds when it is at least the hero's requirement. A

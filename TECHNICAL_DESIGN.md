@@ -484,6 +484,13 @@ The engine calls `runHooks(state, hookPoint, context)` at each hook point and ga
 
 The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card loading fails loudly (a `CardLoadError` naming the card and field) when a passive names a handler the engine doesn't know (§5.7). Handlers the local card data names before they are built are listed as pending: they load, but throw if they ever run, so those cards keep them on a `modifyRollTotal` passive with no value, which adds nothing, until their issue lands. A handler on a "modify" hook adds nothing. A passive that limits what may be targeted or Challenged (a hero that can't be destroyed, an item that can't be Challenged) is a check where the target is picked or the Challenge Window opens, not a trigger hook; its issue adds that check. A passive the DSL can already say needs no handler: a monster reward that lets its owner draw when anyone plays a Modifier is `{ hook: "onModifierPlayed", effect: { op: "optional", chooser: "self", effect: { op: "draw", who: "self", amount: 1 } } }`, as each player's `onModifierPlayed` passives run for every Modifier.
 
+| Passive handler | Hook | What it does |
+|---|---|---|
+| `modifierPlusMinusOne` | `onModifierPlayed` | When its controller played the Modifier, they choose +1 or -1 (a `chooseOption` Decision), added to that roll while its Modifier Window is still open (a `ROLL_ADJUSTED` event). Others' Modifiers do nothing. |
+| `discardOnHeroSuccess` | `afterRoll` | On an item: when a roll for its hero's effect succeeds, the controller discards a card of their choice (a `discard` with `chosenBy: "discarder"`). A failed roll does nothing. |
+| `bonusWhenOthersModifyYourRoll` | `onModifierPlayed` | When another player played the Modifier on one of the controller's rolls, +1 to that roll while its Modifier Window is still open (a `ROLL_ADJUSTED` event). No Decision. Modifiers the controller plays, or that go on others' rolls, do nothing. |
+| `mayDrawOnHeroSuccess` | `afterRoll` | When a roll the controller made for any hero's effect succeeds, they may draw a card (an `optional` draw, a `confirmOptional` Decision). A failed roll, or a Challenge or monster roll, does nothing. |
+
 ### 5.5 Extensibility for expansions
 - New classes: extend `HeroClass` and update `classesToWin`.
 - New card types: add to `CardType`, add a Zod schema, and add an action if the card is played differently.

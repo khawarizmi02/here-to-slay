@@ -4,7 +4,7 @@ import { PASSIVE_HANDLERS, PENDING_PASSIVE_HANDLERS, type PassiveHandler } from 
 import { ACCEPT, DECLINE, createRoomEngine, type GameState } from "../src/index.js";
 import { stealHero } from "../src/party.js";
 import { players, smallSet } from "./cards.js";
-import { act, answer, awaiting, decision, defsWith, dice, give, hand, inParty, party, rollHero } from "./scenario.js";
+import { act, answer, awaiting, decision, defsWith, dice, equip, give, hand, inParty, party, passAll, rollHero } from "./scenario.js";
 
 /** What each fixture handler run saw: who controls it, the card granting it, and its hook's context. */
 const runs: { controller: string; source: string; hook: unknown }[] = [];
@@ -173,5 +173,171 @@ describe("hook points for handlers", () => {
       rollHero(e, inParty(begin(e), "p2", "hero_bard#0"), "robber");
       expect(runs.map((r) => [r.controller, r.hook])).toEqual([["p2", { heroClass: "bard", target: "hero_bard#0", owner: "p2", how: "stolen" }]]);
     });
+  });
+});
+
+describe("modifierPlusMinusOne", () => {
+  /** p1 rolls 7 for a hero, then `by` plays a +2 Modifier on it, with every Party Leader granting the passive. */
+  function modifierOnRoll(by: "p1" | "p2") {
+    const e = leadersWith({ hook: "onModifierPlayed", handler: "modifierPlusMinusOne" });
+    let state = give(dice(inParty(begin(e), "p1", "hero_bard#0"), 4, 3), by, "mod#0");
+    const rolled = act(e, state, { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_bard#0" });
+    const roll = rolled.events.flatMap((ev) => (ev.type === "DICE_ROLLED" ? [ev.roll] : []))[0]!;
+    state = act(e, rolled.state, { type: "PLAY_MODIFIER", player: by, card: "mod#0", value: 2, roll }).state;
+    return { e, state };
+  }
+
+  /** The total of the one roll in the open Modifier Window. */
+  function total(state: GameState): number {
+    const window = state.stack.find((f) => f.kind === "modifierWindow");
+    if (window?.kind !== "modifierWindow") throw new Error("No Modifier Window is open");
+    return window.rolls[0]!.total;
+  }
+
+  it("asks whoever played the Modifier, and only them, for +1 or -1 on that roll", () => {
+    const { e, state } = modifierOnRoll("p2");
+    expect(decision(state)).toMatchObject({ player: "p2", kind: "chooseOption", options: [{ id: "1", label: "+1" }, { id: "-1", label: "-1" }] });
+    const r = answer(e, state, "-1");
+    expect(total(r.state)).toBe(7 + 2 - 1);
+    expect(r.events).toContainEqual(expect.objectContaining({ type: "ROLL_ADJUSTED", player: "p2", value: -1, total: 8 }));
+    // p1's own passive didn't fire for p2's Modifier, and the window is open again to everyone.
+    expect(r.state.pendingDecision).toBeNull();
+    expect(awaiting(e, r.state)).toEqual(["p1", "p2"]);
+  });
+
+  it("works on the controller's own roll too", () => {
+    const { e, state } = modifierOnRoll("p1");
+    expect(decision(state)).toMatchObject({ player: "p1", kind: "chooseOption" });
+    expect(total(answer(e, state, "1").state)).toBe(7 + 2 + 1);
+  });
+});
+
+describe("bonusWhenOthersModifyYourRoll", () => {
+  /** p1 rolls 7 for a hero, then `by` plays a +2 Modifier on it, with both Party Leaders granting the passive. */
+  function modifierOnRoll(by: "p1" | "p2") {
+    const e = leadersWith({ hook: "onModifierPlayed", handler: "bonusWhenOthersModifyYourRoll" });
+    const state = give(dice(inParty(begin(e), "p1", "hero_bard#0"), 4, 3), by, "mod#0");
+    const rolled = act(e, state, { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_bard#0" });
+    const roll = rolled.events.flatMap((ev) => (ev.type === "DICE_ROLLED" ? [ev.roll] : []))[0]!;
+    return { e, ...act(e, rolled.state, { type: "PLAY_MODIFIER", player: by, card: "mod#0", value: 2, roll }) };
+  }
+
+  /** The total of the one roll in the open Modifier Window. */
+  function total(state: GameState): number {
+    const window = state.stack.find((f) => f.kind === "modifierWindow");
+    if (window?.kind !== "modifierWindow") throw new Error("No Modifier Window is open");
+    return window.rolls[0]!.total;
+  }
+
+  it("adds +1 to the controller's roll when another player plays a Modifier on it, with no Decision", () => {
+    const { e, state, events } = modifierOnRoll("p2");
+    expect(state.pendingDecision).toBeNull();
+    // Only p1's passive fires: the roll isn't p2's.
+    expect(total(state)).toBe(7 + 2 + 1);
+    expect(events.filter((ev) => ev.type === "ROLL_ADJUSTED")).toEqual([expect.objectContaining({ player: "p1", value: 1, total: 10 })]);
+    expect(awaiting(e, state)).toEqual(["p1", "p2"]);
+  });
+
+  it("does nothing when the controller plays a Modifier on their own roll, or another player's", () => {
+    const { state, events } = modifierOnRoll("p1");
+    expect(state.pendingDecision).toBeNull();
+    expect(total(state)).toBe(7 + 2);
+    expect(events.some((ev) => ev.type === "ROLL_ADJUSTED")).toBe(false);
+  });
+});
+
+describe("discardOnHeroSuccess", () => {
+  /** A cursed item that makes its hero's owner discard after each successful roll for that hero's effect. */
+  const DISCARDING_ITEM = {
+    id: "item_discarding",
+    type: "cursedItem",
+    name: "Discarding item",
+    text: "",
+    copies: 1,
+    passive: { hook: "afterRoll", handler: "discardOnHeroSuccess" },
+  };
+  const NOTHING = { op: "custom", handler: "doNothing" } as const;
+
+  /** p1, holding both Modifiers, rolls `a` + `b` for `hero` (each needs 7); only `hero_worn` wears the item. Everyone passes. */
+  function rollWithItem(a: number, b: number, hero = "hero_worn#0") {
+    const e = createRoomEngine(defsWith({ worn: NOTHING, bare: NOTHING }, 0, [DISCARDING_ITEM]));
+    let state = begin(e);
+    state.players[0]!.hand = [];
+    state = give(inParty(state, "p1", "hero_worn#0", "hero_bare#0"), "p1", "mod#0", "mod#1");
+    equip(state, "hero_worn#0", "item_discarding#0");
+    const r = passAll(e, act(e, dice(state, a, b), { type: "ROLL_HERO_EFFECT", player: "p1", hero }).state);
+    return { e, state: r.state };
+  }
+
+  it("has the hero's owner discard a card of their choice when the roll succeeds", () => {
+    const { e, state } = rollWithItem(4, 3);
+    expect(decision(state)).toMatchObject({ player: "p1", kind: "chooseCardFromHand", discard: true });
+    const r = answer(e, state, "mod#1");
+    expect(hand(r.state, "p1")).toEqual(["mod#0"]);
+    expect(r.state.discardPile).toContain("mod#1");
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("does nothing when the roll fails", () => {
+    const { state } = rollWithItem(1, 2);
+    expect(state.pendingDecision).toBeNull();
+    expect(hand(state, "p1")).toEqual(["mod#0", "mod#1"]);
+  });
+
+  it("does nothing when another hero's roll succeeds", () => {
+    const { state } = rollWithItem(4, 3, "hero_bare#0");
+    expect(state.pendingDecision).toBeNull();
+    expect(hand(state, "p1")).toEqual(["mod#0", "mod#1"]);
+  });
+});
+
+describe("mayDrawOnHeroSuccess", () => {
+  /** A monster whose reward lets its slayer draw after each successful roll for a hero's effect. */
+  const DRAWING_MONSTER = {
+    id: "monster_drawing",
+    type: "monster",
+    name: "Drawing monster",
+    text: "",
+    copies: 1,
+    requirement: { kind: "none" },
+    slayAt: 8,
+    defeatAt: 4,
+    penalty: { op: "discard", who: "self", amount: 1, chosenBy: "self" },
+    reward: { hook: "afterRoll", handler: "mayDrawOnHeroSuccess" },
+  };
+  const NOTHING = { op: "custom", handler: "doNothing" } as const;
+
+  /** p1, who slew the monster, rolls `a` + `b` for a hero needing 7. Everyone passes. */
+  function rollWithMonster(a: number, b: number) {
+    const e = createRoomEngine(defsWith({ plain: NOTHING }, 0, [DRAWING_MONSTER]));
+    let state = begin(e);
+    state.monsterDeck = state.monsterDeck.filter((m) => m !== "monster_drawing#0");
+    state.activeMonsters = state.activeMonsters.filter((m) => m !== "monster_drawing#0");
+    state.players[0]!.slainMonsters.push("monster_drawing#0");
+    state = inParty(state, "p1", "hero_plain#0");
+    const before = hand(state, "p1").length;
+    const r = passAll(e, act(e, dice(state, a, b), { type: "ROLL_HERO_EFFECT", player: "p1", hero: "hero_plain#0" }).state);
+    return { e, state: r.state, before };
+  }
+
+  it("lets the roller draw a card when the roll succeeds", () => {
+    const { e, state, before } = rollWithMonster(4, 3);
+    expect(decision(state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    const r = answer(e, state, ACCEPT);
+    expect(hand(r.state, "p1").length).toBe(before + 1);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("draws nothing when the roller declines", () => {
+    const { e, state, before } = rollWithMonster(4, 3);
+    const r = answer(e, state, DECLINE);
+    expect(hand(r.state, "p1").length).toBe(before);
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("does nothing when the roll fails", () => {
+    const { state, before } = rollWithMonster(1, 2);
+    expect(state.pendingDecision).toBeNull();
+    expect(hand(state, "p1").length).toBe(before);
   });
 });
