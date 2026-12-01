@@ -487,6 +487,7 @@ The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card load
 | Passive handler | Hook | What it does |
 |---|---|---|
 | `modifierPlusMinusOne` | `onModifierPlayed` | When its controller played the Modifier, they choose +1 or -1 (a `chooseOption` Decision), added to that roll while its Modifier Window is still open (a `ROLL_ADJUSTED` event). Others' Modifiers do nothing. |
+| `discardOnHeroSuccess` | `afterRoll` | On an item: when a roll for its hero's effect succeeds, the controller discards a card of their choice (a `discard` with `chosenBy: "discarder"`). A failed roll does nothing. |
 
 ### 5.5 Extensibility for expansions
 - New classes: extend `HeroClass` and update `classesToWin`.

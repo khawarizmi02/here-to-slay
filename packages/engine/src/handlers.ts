@@ -1,5 +1,5 @@
 import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type Effect, type PassiveAbility } from "@here-to-slay/cards";
-import { ask, sourceName } from "./stack.js";
+import { ask, effectFrame, sourceName } from "./stack.js";
 import type { CardIndex, EffectFrame, GameEvent, GameState, ModifierWindowFrame, ProtectAgainst } from "./types.js";
 
 /*
@@ -18,6 +18,7 @@ export type PassiveHandler = (defs: CardIndex, state: GameState, frame: EffectFr
 /** The passive handlers the engine runs, by name. */
 export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
   modifierPlusMinusOne,
+  discardOnHeroSuccess,
 };
 
 /** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
@@ -51,6 +52,18 @@ function modifierPlusMinusOne(defs: CardIndex, state: GameState, frame: EffectFr
 }
 
 /**
+ * afterRoll: when a roll for the effect of the hero carrying it succeeds,
+ * its controller discards a card of their choice. A failed roll, or an
+ * empty hand, does nothing.
+ */
+function discardOnHeroSuccess(_defs: CardIndex, state: GameState, frame: EffectFrame): void {
+  state.stack.pop();
+  const { rollKind, succeeded } = frame.hook!;
+  if (rollKind !== "heroEffect" || succeeded !== true) return;
+  state.stack.push(effectFrame({ op: "discard", who: "self", amount: 1, chosenBy: "discarder" }, frame.controller, frame.controller, frame.source));
+}
+
+/**
  * Handlers the local card data already names, each waiting on its own
  * issue. They load, so the cards naming them still play, but throw if they
  * ever run. Until then those cards keep them on a `modifyRollTotal` passive
@@ -60,7 +73,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  discardOnHeroSuccess: "#138",
   bonusWhenOthersModifyYourRoll: "#139",
   mayDrawOnHeroSuccess: "#140",
   challengerDiscards: "#141",

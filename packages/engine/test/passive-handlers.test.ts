@@ -4,7 +4,7 @@ import { PASSIVE_HANDLERS, PENDING_PASSIVE_HANDLERS, type PassiveHandler } from 
 import { ACCEPT, DECLINE, createRoomEngine, type GameState } from "../src/index.js";
 import { stealHero } from "../src/party.js";
 import { players, smallSet } from "./cards.js";
-import { act, answer, awaiting, decision, defsWith, dice, give, hand, inParty, party, rollHero } from "./scenario.js";
+import { act, answer, awaiting, decision, defsWith, dice, equip, give, hand, inParty, party, passAll, rollHero } from "./scenario.js";
 
 /** What each fixture handler run saw: who controls it, the card granting it, and its hook's context. */
 const runs: { controller: string; source: string; hook: unknown }[] = [];
@@ -209,5 +209,50 @@ describe("modifierPlusMinusOne", () => {
     const { e, state } = modifierOnRoll("p1");
     expect(decision(state)).toMatchObject({ player: "p1", kind: "chooseOption" });
     expect(total(answer(e, state, "1").state)).toBe(7 + 2 + 1);
+  });
+});
+
+describe("discardOnHeroSuccess", () => {
+  /** A cursed item that makes its hero's owner discard after each successful roll for that hero's effect. */
+  const DISCARDING_ITEM = {
+    id: "item_discarding",
+    type: "cursedItem",
+    name: "Discarding item",
+    text: "",
+    copies: 1,
+    passive: { hook: "afterRoll", handler: "discardOnHeroSuccess" },
+  };
+  const NOTHING = { op: "custom", handler: "doNothing" } as const;
+
+  /** p1, holding both Modifiers, rolls `a` + `b` for `hero` (each needs 7); only `hero_worn` wears the item. Everyone passes. */
+  function rollWithItem(a: number, b: number, hero = "hero_worn#0") {
+    const e = createRoomEngine(defsWith({ worn: NOTHING, bare: NOTHING }, 0, [DISCARDING_ITEM]));
+    let state = begin(e);
+    state.players[0]!.hand = [];
+    state = give(inParty(state, "p1", "hero_worn#0", "hero_bare#0"), "p1", "mod#0", "mod#1");
+    equip(state, "hero_worn#0", "item_discarding#0");
+    const r = passAll(e, act(e, dice(state, a, b), { type: "ROLL_HERO_EFFECT", player: "p1", hero }).state);
+    return { e, state: r.state };
+  }
+
+  it("has the hero's owner discard a card of their choice when the roll succeeds", () => {
+    const { e, state } = rollWithItem(4, 3);
+    expect(decision(state)).toMatchObject({ player: "p1", kind: "chooseCardFromHand", discard: true });
+    const r = answer(e, state, "mod#1");
+    expect(hand(r.state, "p1")).toEqual(["mod#0"]);
+    expect(r.state.discardPile).toContain("mod#1");
+    expect(r.state.pendingDecision).toBeNull();
+  });
+
+  it("does nothing when the roll fails", () => {
+    const { state } = rollWithItem(1, 2);
+    expect(state.pendingDecision).toBeNull();
+    expect(hand(state, "p1")).toEqual(["mod#0", "mod#1"]);
+  });
+
+  it("does nothing when another hero's roll succeeds", () => {
+    const { state } = rollWithItem(4, 3, "hero_bare#0");
+    expect(state.pendingDecision).toBeNull();
+    expect(hand(state, "p1")).toEqual(["mod#0", "mod#1"]);
   });
 });
