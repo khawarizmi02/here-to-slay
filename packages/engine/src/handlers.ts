@@ -2,7 +2,7 @@ import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type Effect, typ
 import { heroDef } from "./heroes.js";
 import { stealHero, unprotected } from "./party.js";
 import { playerState } from "./players.js";
-import { ask, effectFrame, sourceName } from "./stack.js";
+import { ask, effectFrame, mayPlayOneFree, sourceName } from "./stack.js";
 import { ACCEPT, DECLINE, type CardIndex, type EffectFrame, type GameEvent, type GameState, type ModifierWindowFrame, type ProtectAgainst } from "./types.js";
 
 /*
@@ -27,6 +27,7 @@ export const PASSIVE_HANDLERS: Readonly<Record<string, PassiveHandler>> = {
   challengerDiscards,
   stealInsteadOfDestroy,
   mayDrawWhenHeroDestroyed,
+  mayPlayDrawnItem,
 };
 
 /** The options of `modifierPlusMinusOne`'s Decision, by the value each adds. */
@@ -111,6 +112,19 @@ function mayDrawWhenHeroDestroyed(_defs: CardIndex, state: GameState, frame: Eff
 }
 
 /**
+ * onCardDrawn: each time the controller draws an Item card, Cursed or not,
+ * they may play it at once, for free, Challenge Window and all. Not asked if
+ * it has no hero to go on, or has already left their hand.
+ */
+function mayPlayDrawnItem(defs: CardIndex, state: GameState, frame: EffectFrame, events: GameEvent[]): void {
+  const { card } = frame.hook!;
+  const played = mayPlayOneFree(defs, state, frame, card === undefined ? [] : [card], ["item", "cursedItem"], "drawn", events);
+  if (played === undefined) return;
+  state.stack.pop();
+  played?.();
+}
+
+/**
  * onChallenged: each time another player challenges the controller, that
  * player discards a card of their choice. An empty hand discards nothing.
  */
@@ -164,7 +178,6 @@ export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
   sealHeroEffect: "#137",
-  mayPlayDrawnItem: "#145",
   mayPlayDrawnMagic: "#146",
   revealDrawnModifierToDraw: "#147",
   heroesCannotBeDestroyed: "#148",

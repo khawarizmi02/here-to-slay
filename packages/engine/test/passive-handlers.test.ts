@@ -516,3 +516,59 @@ describe("mayDrawWhenHeroDestroyed", () => {
     expect(r.state.pendingDecision).toBeNull();
   });
 });
+
+describe("mayPlayDrawnItem", () => {
+  /** A Cursed item, which goes on any player's hero. */
+  const CURSED = { id: "item_cursed", type: "cursedItem", name: "Cursed item", text: "", copies: 1 };
+
+  /** Every leader lets its owner play an Item card they draw; p1 has `heroes`, p2 has `theirs`, and p1 draws `card`. */
+  function drawn(card: string, heroes = ["hero_bard#0"], theirs: string[] = []) {
+    const e = leadersWith({ hook: "onCardDrawn", handler: "mayPlayDrawnItem" }, defsWith({}, 0, [CURSED]));
+    let state = begin(e);
+    for (const hero of heroes) state = inParty(state, "p1", hero);
+    for (const hero of theirs) state = inParty(state, "p2", hero);
+    state.mainDeck = [card, ...state.mainDeck.filter((c) => c !== card)];
+    const r = act(e, state, { type: "DRAW_CARD", player: "p1" });
+    return { e, r, ap: r.state.actionPoints };
+  }
+
+  it("lets the drawer play a drawn item at once, for free, Challenge Window and all", () => {
+    const { e, r, ap } = drawn("item_plain#0");
+    expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
+    const accepted = answer(e, r.state, ACCEPT);
+    expect(awaiting(e, accepted.state)).toEqual(["p2"]);
+    const after = passAll(e, accepted.state);
+    expect(party(after.state, "p1")[0]).toMatchObject({ instanceId: "hero_bard#0", equippedItem: "item_plain#0" });
+    expect(hand(after.state, "p1")).not.toContain("item_plain#0");
+    expect(after.state.actionPoints).toBe(ap);
+  });
+
+  it("keeps the item in hand when the drawer declines", () => {
+    const { e, r } = drawn("item_plain#0");
+    const after = answer(e, r.state, DECLINE);
+    expect(hand(after.state, "p1")).toContain("item_plain#0");
+    expect(after.state.pendingDecision).toBeNull();
+    expect(after.state.stack).toEqual([]);
+  });
+
+  it("asks which hero when the item fits several", () => {
+    const { e, r } = drawn("item_plain#0", ["hero_bard#0", "hero_fighter#0"]);
+    const hero = answer(e, r.state, ACCEPT);
+    expect(decision(hero.state)).toMatchObject({ player: "p1", kind: "chooseHero" });
+    const after = passAll(e, answer(e, hero.state, "hero_fighter#0").state);
+    expect(party(after.state, "p1").find((h) => h.instanceId === "hero_fighter#0")!.equippedItem).toBe("item_plain#0");
+  });
+
+  it("lets a drawn Cursed item go on another player's hero", () => {
+    const { e, r } = drawn("item_cursed#0", [], ["hero_bard#0"]);
+    const after = passAll(e, answer(e, r.state, ACCEPT).state);
+    expect(party(after.state, "p2")[0]!.equippedItem).toBe("item_cursed#0");
+  });
+
+  it("does nothing for a drawn card that isn't an item, or an item with no hero to go on", () => {
+    expect(drawn("mod#0").r.state.pendingDecision).toBeNull();
+    const noHero = drawn("item_plain#0", []);
+    expect(noHero.r.state.pendingDecision).toBeNull();
+    expect(hand(noHero.r.state, "p1")).toContain("item_plain#0");
+  });
+});
