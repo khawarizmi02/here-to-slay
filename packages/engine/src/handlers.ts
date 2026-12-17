@@ -1,6 +1,7 @@
 import { CARD_TYPES, CardLoadError, HERO_CLASSES, type CardDef, type CardType, type Effect, type PassiveAbility } from "@here-to-slay/cards";
 import { heroDef } from "./heroes.js";
 import { stealHero, unprotected } from "./party.js";
+import { RULES } from "./passives.js";
 import { playerState } from "./players.js";
 import { ask, effectFrame, mayPlayOneFree, sourceName } from "./stack.js";
 import { ACCEPT, DECLINE, type CardIndex, type EffectFrame, type GameEvent, type GameState, type ModifierWindowFrame, type ProtectAgainst } from "./types.js";
@@ -191,7 +192,7 @@ function stealInsteadOfDestroy(defs: CardIndex, state: GameState, frame: EffectF
     owner === undefined ||
     owner === frame.controller ||
     target === undefined ||
-    unprotected(state, [{ owner, hero: target }], "steal").length === 0 ||
+    unprotected(defs, state, [{ owner, hero: target }], "steal").length === 0 ||
     !playerState(state, owner).party.some((h) => h.instanceId === target)
   ) {
     state.stack.pop();
@@ -215,9 +216,6 @@ function stealInsteadOfDestroy(defs: CardIndex, state: GameState, frame: EffectF
 export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
   discardItemInsteadOfHero: "#136",
-  sealHeroEffect: "#137",
-  heroesCannotBeDestroyed: "#148",
-  itemsCannotBeChallenged: "#149",
 };
 
 /** The passive handler named `name`. Throws for a pending handler, or one the engine doesn't know. */
@@ -239,7 +237,12 @@ export function checkHandlers(defs: readonly CardDef[]): void {
   for (const def of defs) {
     const [field, passive] = passiveOf(def);
     const name = passive?.handler;
-    if (name !== undefined && !Object.hasOwn(PASSIVE_HANDLERS, name) && !Object.hasOwn(PENDING_PASSIVE_HANDLERS, name)) {
+    const isRule = (RULES as readonly string[]).includes(name ?? "");
+    if (passive?.hook === "rule") {
+      if (!isRule) problems.push(`card "${def.id}": field "${field}.handler": unknown rule "${name}"`);
+    } else if (isRule) {
+      problems.push(`card "${def.id}": field "${field}.hook": "${name}" is a rule: it needs the "rule" hook`);
+    } else if (name !== undefined && !Object.hasOwn(PASSIVE_HANDLERS, name) && !Object.hasOwn(PENDING_PASSIVE_HANDLERS, name)) {
       problems.push(`card "${def.id}": field "${field}.handler": unknown passive handler "${name}"`);
     }
     for (const [path, effect] of effectsOf(def)) {

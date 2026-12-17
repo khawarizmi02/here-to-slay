@@ -1,5 +1,5 @@
 import type { CostedAction, HeroClass, Requirement } from "@here-to-slay/cards";
-import { heroDef } from "./heroes.js";
+import { effectSealed, heroDef } from "./heroes.js";
 import { heroesMatching } from "./party.js";
 import { actionCost } from "./passives.js";
 import { playerState } from "./players.js";
@@ -57,7 +57,9 @@ function controls(defs: CardIndex, state: GameState, player: PlayerId): Control[
     }
   }
   for (const hero of me.party) {
-    list.push({ type: "ROLL_HERO_EFFECT", subject: hero.instanceId, ...(hero.rolledThisTurn ? { problem: "Already rolled this turn" } : {}) });
+    const sealed = effectSealed(defs, state, player, hero.instanceId);
+    const problem = sealed ? "Its item stops its effect" : hero.rolledThisTurn ? "Already rolled this turn" : undefined;
+    list.push({ type: "ROLL_HERO_EFFECT", subject: hero.instanceId, ...(problem === undefined ? {} : { problem }) });
   }
   for (const monster of state.activeMonsters) {
     const requirement = monsterDef(defs, state, monster)!.requirement;

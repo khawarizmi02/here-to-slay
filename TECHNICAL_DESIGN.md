@@ -450,7 +450,8 @@ export type HookPoint =
   | "onCardPlayed" | "onHeroEnterParty" | "onHeroLeaveParty"
   | "onChallenged" | "onMonsterSlain"
   | "onCardDrawn" | "onModifierPlayed" | "beforeHeroDestroyed"
-  | "modifyRollTotal" | "modifyActionCost" | "modifyHandLimit";
+  | "modifyRollTotal" | "modifyActionCost" | "modifyHandLimit"
+  | "rule";                  // never fires: a standing rule, named by `handler`
 
 export interface PassiveAbility {
   hook: HookPoint;
@@ -482,7 +483,7 @@ The engine calls `runHooks(state, hookPoint, context)` at each hook point and ga
 | `onModifierPlayed` | `card` (the Modifier), `by` (who played it), `roll`, `roller` (whose roll it is on) |
 | `beforeHeroDestroyed` | `target` (the hero), `owner`, `by` (the destroyer) |
 
-The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card loading fails loudly (a `CardLoadError` naming the card and field) when a passive names a handler the engine doesn't know (§5.7). Handlers the local card data names before they are built are listed as pending: they load, but throw if they ever run, so those cards keep them on a `modifyRollTotal` passive with no value, which adds nothing, until their issue lands. A handler on a "modify" hook adds nothing. A passive that limits what may be targeted or Challenged (a hero that can't be destroyed, an item that can't be Challenged) is a check where the target is picked or the Challenge Window opens, not a trigger hook; its issue adds that check. A passive the DSL can already say needs no handler: a monster reward that lets its owner draw when anyone plays a Modifier is `{ hook: "onModifierPlayed", effect: { op: "optional", chooser: "self", effect: { op: "draw", who: "self", amount: 1 } } }`, as each player's `onModifierPlayed` passives run for every Modifier.
+The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card loading fails loudly (a `CardLoadError` naming the card and field) when a passive names a handler the engine doesn't know (§5.7). Handlers the local card data names before they are built are listed as pending: they load, but throw if they ever run, so those cards keep them on a `modifyRollTotal` passive with no value, which adds nothing, until their issue lands. A handler on a "modify" hook adds nothing. A passive that limits what may be targeted, Challenged or rolled for is a rule, not a trigger: see **Rules** below. A passive the DSL can already say needs no handler: a monster reward that lets its owner draw when anyone plays a Modifier is `{ hook: "onModifierPlayed", effect: { op: "optional", chooser: "self", effect: { op: "draw", who: "self", amount: 1 } } }`, as each player's `onModifierPlayed` passives run for every Modifier.
 
 | Passive handler | Hook | What it does |
 |---|---|---|
@@ -496,6 +497,14 @@ The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card load
 | `mayPlayDrawnItem` | `onCardDrawn` | Each time the controller draws an Item card (Cursed or not), they may play it at once for free, as a free `playFromHand` would: a `confirmOptional` Decision, then a `chooseHero` for its hero; its Challenge Window opens as usual. Not asked if it has no hero to go on. |
 | `mayPlayDrawnMagic` | `onCardDrawn` | Each time the controller draws a Magic card, they may play it at once for free, as a free `playFromHand` would (a `confirmOptional` Decision); its Challenge Window opens as usual. |
 | `revealDrawnModifierToDraw` | `onCardDrawn` | Each time the controller draws a Modifier card, they may reveal it and draw a second card (a `confirmOptional` Decision). Not asked if it has already left their hand. |
+
+**Rules.** A passive at the `rule` hook never runs. Its `handler` names a standing rule (`RULES` in `packages/engine/src/passives.ts`) that holds for as long as its owner has the card, checked with `hasRule` where it applies. Card loading fails loudly for an unknown rule, or a rule on any other hook.
+
+| Rule | Checked | What it does |
+|---|---|---|
+| `heroesCannotBeDestroyed` | where a `destroy` lists its targets | No hero in the controller's party can be destroyed, by anyone. They aren't offered as targets, and effects skip them, as with `protectParty` (§5.5). They can still be sacrificed or stolen. |
+| `itemsCannotBeChallenged` | as a Challenge Window would open | No Challenge Window opens on an Item card the controller plays, Cursed or not. Their Heroes and Magic cards can still be Challenged. |
+| `sealHeroEffect` | where a hero's roll is offered | On an item: the hero wearing it can't be rolled for, by an action (blocked with "Its item stops its effect"), a free roll or another card's effect. |
 
 ### 5.5 Extensibility for expansions
 - New classes: extend `HeroClass` and update `classesToWin`.

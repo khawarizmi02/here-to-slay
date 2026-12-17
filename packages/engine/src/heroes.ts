@@ -1,4 +1,5 @@
 import type { HeroDef } from "@here-to-slay/cards";
+import { hasRule } from "./passives.js";
 import { playerState } from "./players.js";
 import { heroClass } from "./selectors.js";
 import { pushTriggers, runStack } from "./stack.js";
@@ -17,10 +18,15 @@ export function playableHeroes(defs: CardIndex, state: GameState, player: Player
     .sort();
 }
 
-/** The heroes in `player`'s party that haven't attempted a roll this turn (§3.5), in party order. */
-export function rollableHeroes(state: GameState, player: PlayerId): CardInstanceId[] {
+/** Whether an item on `hero`, in `player`'s party, keeps its effect from being rolled for (the rule `sealHeroEffect`, §5.4). */
+export function effectSealed(defs: CardIndex, state: GameState, player: PlayerId, hero: CardInstanceId): boolean {
+  return hasRule(defs, state, player, "sealHeroEffect", { hero });
+}
+
+/** The heroes in `player`'s party that haven't attempted a roll this turn (§3.5) and whose effect isn't sealed, in party order. */
+export function rollableHeroes(defs: CardIndex, state: GameState, player: PlayerId): CardInstanceId[] {
   return playerState(state, player)
-    .party.filter((h) => !h.rolledThisTurn)
+    .party.filter((h) => !h.rolledThisTurn && !effectSealed(defs, state, player, h.instanceId))
     .map((h) => h.instanceId);
 }
 

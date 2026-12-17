@@ -1,4 +1,5 @@
 import type { HeroFilter } from "@here-to-slay/cards";
+import { hasRule } from "./passives.js";
 import { playerState } from "./players.js";
 import { heroClass } from "./selectors.js";
 import { pushTriggers } from "./stack.js";
@@ -26,9 +27,15 @@ export function heroesMatching(defs: CardIndex, state: GameState, me: PlayerId, 
   });
 }
 
-/** `heroes` without those whose party is protected from `against` (`protectParty`, §5.5): they can't be targeted, and effects skip them. */
-export function unprotected(state: GameState, heroes: OwnedHero[], against: ProtectAgainst): OwnedHero[] {
-  return heroes.filter((h) => !playerState(state, h.owner).protectedFrom.includes(against));
+/**
+ * `heroes` without those whose party is protected from `against`, until a
+ * turn starts (`protectParty`, §5.5) or for good (the rule
+ * `heroesCannotBeDestroyed`, §5.4): they can't be targeted, and effects skip them.
+ */
+export function unprotected(defs: CardIndex, state: GameState, heroes: OwnedHero[], against: ProtectAgainst): OwnedHero[] {
+  return heroes.filter(
+    (h) => !playerState(state, h.owner).protectedFrom.includes(against) && !(against === "destroy" && hasRule(defs, state, h.owner, "heroesCannotBeDestroyed")),
+  );
 }
 
 /**
