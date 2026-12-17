@@ -1,4 +1,5 @@
 import { challengeSucceeds, pushModifierWindow } from "./modifiers.js";
+import { hasRule } from "./passives.js";
 import { fromPlayer, playerState } from "./players.js";
 import { pushTriggers } from "./stack.js";
 import type {
@@ -67,12 +68,14 @@ export function playChallenge(defs: CardIndex, state: GameState, player: PlayerI
 
 /**
  * Opens a Challenge Window on `play`, unless `maxChallengesPerPlay` allows
- * no more Challenges or its player's cards can't be challenged this turn
- * (`cannotBeChallenged`).
+ * no more Challenges, its player's cards can't be challenged this turn
+ * (`cannotBeChallenged`), or it is an item and its player's items never can
+ * (the rule `itemsCannotBeChallenged`, §5.4).
  */
-export function pushChallengeWindow(state: GameState, play: CardPlayFrame, events: GameEvent[]): void {
+export function pushChallengeWindow(defs: CardIndex, state: GameState, play: CardPlayFrame, events: GameEvent[]): void {
   if (play.challenges >= state.config.maxChallengesPerPlay) return;
   if (playerState(state, play.player).unchallengeable) return;
+  if (play.action === "PLAY_ITEM" && hasRule(defs, state, play.player, "itemsCannotBeChallenged")) return;
   state.stack.push({ kind: "challengeWindow", player: play.player, card: play.card, passed: [] });
   events.push({ type: "CHALLENGE_WINDOW_OPENED", player: play.player, card: view(state, play.card) });
 }
@@ -83,7 +86,7 @@ export function pushChallengeWindow(state: GameState, play: CardPlayFrame, event
  * effect; the AP spent on it stays spent. A failed one lets the card resolve,
  * after another Challenge Window if `maxChallengesPerPlay` allows one.
  */
-export function challengeDuelStep(state: GameState, duel: ChallengeDuelFrame, events: GameEvent[]): void {
+export function challengeDuelStep(defs: CardIndex, state: GameState, duel: ChallengeDuelFrame, events: GameEvent[]): void {
   if (duel.challengerTotal === null || duel.defenderTotal === null) {
     const side = duel.challengerTotal === null ? "challenger" : "defender";
     state.stack.push({ kind: "roll", rollId: `r${state.nextRollId++}`, roller: duel[side], rollKind: "challenge", side, target: duel.target, stage: "beforeRoll", total: null });
@@ -114,7 +117,7 @@ export function challengeDuelStep(state: GameState, duel: ChallengeDuelFrame, ev
     play.challenged = true;
     state.discardPile.push(play.card);
   } else {
-    pushChallengeWindow(state, play, events);
+    pushChallengeWindow(defs, state, play, events);
   }
 }
 

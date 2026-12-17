@@ -47,7 +47,7 @@ export function getLegalActions(defs: CardIndex, state: GameState, player: Playe
   if (affordable("PLAY_HERO")) for (const card of playableHeroes(defs, state, player)) actions.push({ type: "PLAY_HERO", player, card });
   if (affordable("PLAY_ITEM")) for (const { card, targetHero } of playableItems(defs, state, player)) actions.push({ type: "PLAY_ITEM", player, card, targetHero });
   if (affordable("PLAY_MAGIC")) for (const card of playableMagic(defs, state, player)) actions.push({ type: "PLAY_MAGIC", player, card });
-  if (affordable("ROLL_HERO_EFFECT")) for (const hero of rollableHeroes(state, player)) actions.push({ type: "ROLL_HERO_EFFECT", player, hero });
+  if (affordable("ROLL_HERO_EFFECT")) for (const hero of rollableHeroes(defs, state, player)) actions.push({ type: "ROLL_HERO_EFFECT", player, hero });
   if (affordable("ATTACK_MONSTER")) for (const monster of attackableMonsters(defs, state, player)) actions.push({ type: "ATTACK_MONSTER", player, monster });
   if (affordable("DISCARD_AND_REDRAW")) actions.push({ type: "DISCARD_AND_REDRAW", player });
   actions.push({ type: "END_TURN", player });

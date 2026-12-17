@@ -102,8 +102,8 @@ describe("the placeholder play set", () => {
   });
 
   it("uses every passive hook point but those added for passive handlers", () => {
-    // Added for real cards whose passives need a handler (#108); no placeholder card has one.
-    const forHandlers = ["onCardDrawn", "onModifierPlayed", "beforeHeroDestroyed"];
+    // Added for real cards whose passives need a handler (#108) or are a rule (#137); no placeholder card has one.
+    const forHandlers = ["onCardDrawn", "onModifierPlayed", "beforeHeroDestroyed", "rule"];
     const used = new Set(defs.flatMap(passivesOf).map((passive) => passive.hook));
     expect([...used].sort()).toEqual(HOOK_POINTS.filter((hook) => !forHandlers.includes(hook)).sort());
   });

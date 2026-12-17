@@ -63,7 +63,7 @@ export function pushCardPlay(state: GameState, player: PlayerId, card: CardInsta
 export function cardPlayStep(defs: CardIndex, state: GameState, frame: CardPlayFrame, events: GameEvent[]): void {
   if (!frame.opened) {
     frame.opened = true;
-    pushChallengeWindow(state, frame, events);
+    pushChallengeWindow(defs, state, frame, events);
     return;
   }
   state.stack.pop();

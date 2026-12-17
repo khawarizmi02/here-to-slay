@@ -54,6 +54,19 @@ function matches(passive: PassiveAbility, ctx: HookContext): boolean {
   return Object.entries(condition).every(([key, value]) => ctx[key as keyof HookContext] === value);
 }
 
+/**
+ * The standing rules a passive at the "rule" hook can name as its handler
+ * (§5.4). They never run: the code that picks a target, opens a Challenge
+ * Window or offers a roll asks `hasRule`.
+ */
+export const RULES = ["heroesCannotBeDestroyed", "itemsCannotBeChallenged", "sealHeroEffect"] as const;
+export type Rule = (typeof RULES)[number];
+
+/** Whether `player` has a passive that sets `rule`. With `ctx.hero`, items count only when that hero wears them. */
+export function hasRule(defs: CardIndex, state: GameState, player: PlayerId, rule: Rule, ctx: HookContext = {}): boolean {
+  return passivesAt(defs, state, player, "rule", ctx).some((p) => p.handler === rule);
+}
+
 /** The sum of `value` over every passive at a "modify" hook. */
 function modifierTotal(defs: CardIndex, state: GameState, player: PlayerId, hook: PassiveAbility["hook"], ctx: HookContext = {}): number {
   return passivesAt(defs, state, player, hook, ctx).reduce((sum, p) => sum + (p.value ?? 0), 0);

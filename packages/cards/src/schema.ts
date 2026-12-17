@@ -169,7 +169,9 @@ export const TRIGGER_HOOKS = [
 ] as const;
 /** Hook points that change a number by `value`. */
 export const MODIFY_HOOKS = ["modifyRollTotal", "modifyActionCost", "modifyHandLimit"] as const;
-export const HOOK_POINTS = [...TRIGGER_HOOKS, ...MODIFY_HOOKS] as const;
+/** Never fires: the passive is a standing rule, named by its handler, that the engine checks where it applies. */
+export const RULE_HOOK = "rule";
+export const HOOK_POINTS = [...TRIGGER_HOOKS, ...MODIFY_HOOKS, RULE_HOOK] as const;
 export const HookPointSchema = z.enum(HOOK_POINTS);
 export type HookPoint = z.infer<typeof HookPointSchema>;
 
@@ -209,6 +211,10 @@ export const PassiveAbilitySchema = z
   .superRefine((passive, ctx) => {
     if (passive.handler !== undefined && (passive.effect !== undefined || passive.value !== undefined)) {
       ctx.addIssue({ code: "custom", path: ["handler"], message: "a passive with a handler takes no effect or value" });
+    }
+    if (passive.hook === RULE_HOOK) {
+      if (passive.handler === undefined) ctx.addIssue({ code: "custom", path: ["handler"], message: `a "${RULE_HOOK}" passive needs a handler: the rule's name` });
+      return;
     }
     const isModify = (MODIFY_HOOKS as readonly string[]).includes(passive.hook);
     if (isModify) {
