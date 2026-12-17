@@ -46,7 +46,7 @@ export function logLine(event: GameEvent, view: PlayerView, cards: CardLookup): 
     case "HERO_SACRIFICED":
       return `${who(event.player)} sacrificed ${cards.name(event.hero)}`;
     case "ITEM_DISCARDED":
-      return `${who(event.player)} discarded ${cards.name(event.item)}`;
+      return `${who(event.player)} discarded ${cards.name(event.item)}${event.savedHero ? ` instead of ${cards.name(event.savedHero)}` : ""}`;
     case "ITEM_RETURNED":
       return `${who(event.player)} returned ${cards.name(event.item)} from ${cards.name(event.hero)} to ${whose(event.player)} hand`;
     case "CARD_PULLED":

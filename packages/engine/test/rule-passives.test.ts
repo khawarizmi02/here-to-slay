@@ -1,7 +1,7 @@
 import { CardLoadError, loadCardDefs, type Effect } from "@here-to-slay/cards";
 import { describe, expect, it } from "vitest";
 import { createRoomEngine, type GameState } from "../src/index.js";
-import { act, awaiting, decision, engineWith, equip, give, inParty, party, passAll, rollHero, start, type Engine } from "./scenario.js";
+import { act, answer, awaiting, decision, engineWith, equip, give, hand, inParty, party, passAll, rollHero, start, type Engine } from "./scenario.js";
 
 /** A monster whose reward is the rule `handler`. Made up: no real card data. */
 const ruleMonster = (handler: string) => ({
@@ -18,6 +18,7 @@ const ruleMonster = (handler: string) => ({
 });
 
 const SEAL = { id: "cursed_seal", type: "cursedItem", name: "Seal", text: "", copies: 1, passive: { hook: "rule", handler: "sealHeroEffect" } };
+const DECOY = { id: "item_decoy", type: "item", name: "Stand-in", text: "", copies: 1, passive: { hook: "rule", handler: "discardItemInsteadOfHero" } };
 const CURSE = { id: "cursed_plain", type: "cursedItem", name: "Curse", text: "", copies: 1 };
 const MAGIC = { id: "magic_draw", type: "magic", name: "Draw", text: "", copies: 1, effect: { op: "draw", who: "self", amount: 1 } };
 
@@ -176,5 +177,85 @@ describe("sealHeroEffect", () => {
     expect(party(sealed.state, "p1")[0]).toMatchObject({ instanceId: "hero_bard#0", equippedItem: "cursed_seal#0" });
     expect(sealed.state.pendingDecision).toBeNull();
     expect(sealed.state.stack).toEqual([]);
+  });
+});
+
+describe("discardItemInsteadOfHero", () => {
+  const LOSSES: Record<string, Effect> = {
+    destroyer: { op: "destroy", target: { owner: "other", chosenBy: "self" } },
+    keeper: { op: "custom", handler: "destroyKeepItem" },
+    sacrificer: { op: "sacrifice", who: { choose: "other" }, amount: 1 },
+    double: { op: "sacrifice", who: { choose: "other" }, amount: 2 },
+    robber: { op: "steal", from: { choose: "other" }, target: { owner: "other", chosenBy: "self" } },
+  };
+  const engine = (...extra: unknown[]) => engineWith(LOSSES, 0, [DECOY, ...extra]);
+  /** p2's bard wears the item; `others` are in p2's party too. */
+  const worn = (e: Engine, ...others: string[]) => equip(inParty(start(e, {}, 2), "p2", "hero_bard#0", ...others), "hero_bard#0", "item_decoy#0");
+  const lost = (r: { events: { type: string }[] }) => r.events.filter((ev) => ev.type === "HERO_DESTROYED" || ev.type === "HERO_SACRIFICED");
+
+  it("goes to the discard pile when its hero would be destroyed or sacrificed, and the hero stays", () => {
+    // "keeper" would take the item of a hero it destroys, but it destroys none here.
+    for (const hero of ["destroyer", "keeper", "sacrificer"]) {
+      const e = engine();
+      const r = rollHero(e, worn(e), hero);
+      expect(party(r.state, "p2")).toEqual([{ instanceId: "hero_bard#0", equippedItem: null, rolledThisTurn: false }]);
+      expect(r.state.discardPile).toContain("item_decoy#0");
+      expect(r.state.discardPile).not.toContain("hero_bard#0");
+      expect(lost(r)).toEqual([]);
+      expect(r.events).toContainEqual({
+        type: "ITEM_DISCARDED",
+        player: "p2",
+        item: { id: "item_decoy#0", def: "item_decoy" },
+        savedHero: { id: "hero_bard#0", def: "hero_bard" },
+      });
+      expect(r.state.pendingDecision).toBeNull();
+      expect(r.state.stack).toEqual([]);
+    }
+  });
+
+  it("saves its hero only once", () => {
+    const e = engine();
+    const first = rollHero(e, worn(e), "destroyer");
+    const second = rollHero(e, first.state, "sacrificer");
+    expect(ids(second.state, "p2")).toEqual([]);
+    expect(lost(second)).toHaveLength(1);
+  });
+
+  it("saves no other hero in the party", () => {
+    const e = engine();
+    const asked = rollHero(e, worn(e, "hero_thief#0"), "destroyer");
+    const r = answer(e, asked.state, "hero_thief#0");
+    expect(party(r.state, "p2")).toEqual([{ instanceId: "hero_bard#0", equippedItem: "item_decoy#0", rolledThisTurn: false }]);
+    expect(r.state.discardPile).toContain("hero_thief#0");
+  });
+
+  it("doesn't make the hero it saved pay again for the same sacrifice", () => {
+    const e = engine();
+    const alone = rollHero(e, worn(e), "double");
+    expect(ids(alone.state, "p2")).toEqual(["hero_bard#0"]);
+    expect(alone.state.stack).toEqual([]);
+
+    const two = engine();
+    const asked = rollHero(two, worn(two, "hero_thief#0"), "double");
+    const r = answer(two, asked.state, "hero_bard#0");
+    expect(ids(r.state, "p2")).toEqual(["hero_bard#0"]);
+    expect(lost(r)).toHaveLength(1);
+    expect(r.state.stack).toEqual([]);
+  });
+
+  it("doesn't stop a steal", () => {
+    const e = engine();
+    const r = rollHero(e, worn(e), "robber");
+    expect(ids(r.state, "p1")).toContain("hero_bard#0");
+    expect(r.events.map((ev) => ev.type)).toContain("HERO_STOLEN");
+  });
+
+  it("runs no passive for a hero leaving the party, as none left", () => {
+    const onLeave = { ...ruleMonster(""), reward: { hook: "onHeroLeaveParty", effect: { op: "draw", who: "self", amount: 1 } } };
+    const e = engine(onLeave);
+    const state = slain(worn(e), "p2");
+    const before = hand(state, "p2").length;
+    const r = rollHero(e, state, "destroyer");
+    expect(hand(r.state, "p2")).toHaveLength(before);
   });
 });
