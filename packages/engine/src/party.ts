@@ -1,5 +1,5 @@
 import type { HeroFilter } from "@here-to-slay/cards";
-import { hasRule } from "./passives.js";
+import { hasRule, itemHasRule } from "./passives.js";
 import { playerState } from "./players.js";
 import { heroClass } from "./selectors.js";
 import { pushTriggers } from "./stack.js";
@@ -80,7 +80,8 @@ export function moveHero(defs: CardIndex, state: GameState, from: PlayerId, to: 
  * DESTROY or SACRIFICE (§3.8): `hero` leaves `owner`'s party for the discard
  * pile, and its item goes too, the item on top, unless `itemTo` names the
  * player whose hand it goes to instead. `owner`'s onHeroLeaveParty passives
- * run.
+ * run. If the item sets the rule `discardItemInsteadOfHero` (§5.4), only the
+ * item is discarded: the hero stays, and nothing was destroyed or sacrificed.
  */
 export function discardHero(
   defs: CardIndex,
@@ -92,6 +93,14 @@ export function discardHero(
   events: GameEvent[],
   itemTo?: PlayerId,
 ): void {
+  if (itemHasRule(defs, state, owner, hero, "discardItemInsteadOfHero")) {
+    const saved = playerState(state, owner).party.find((h) => h.instanceId === hero)!;
+    const item = saved.equippedItem!;
+    saved.equippedItem = null;
+    state.discardPile.push(item);
+    events.push({ type: "ITEM_DISCARDED", player: owner, item: view(state, item), savedHero: view(state, hero) });
+    return;
+  }
   const ctx = { heroClass: heroClass(defs, state, hero), target: hero, owner, how: how === "HERO_DESTROYED" ? ("destroyed" as const) : ("sacrificed" as const) };
   const gone = removeHero(state, owner, hero);
   state.discardPile.push(hero);

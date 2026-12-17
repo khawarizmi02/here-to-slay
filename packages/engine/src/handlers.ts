@@ -215,7 +215,6 @@ function stealInsteadOfDestroy(defs: CardIndex, state: GameState, frame: EffectF
  */
 export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
   spendApToPull: "#135",
-  discardItemInsteadOfHero: "#136",
 };
 
 /** The passive handler named `name`. Throws for a pending handler, or one the engine doesn't know. */

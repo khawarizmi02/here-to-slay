@@ -480,11 +480,16 @@ function rollHeroStep(defs: CardIndex, state: GameState, frame: EffectFrame, eve
   if (hero != null && heroes.includes(hero)) startHeroRoll(state, frame.self, hero);
 }
 
-/** `who` sacrifices `amount` of their heroes, or all of them if they have fewer: one Decision per hero. */
+/**
+ * `who` sacrifices `amount` of their heroes, or all of them if they have
+ * fewer: one Decision per hero. A hero picked but still there, saved by its
+ * item (`discardItemInsteadOfHero`, §5.4), has paid and isn't picked again.
+ */
 function sacrificeStep(defs: CardIndex, state: GameState, frame: EffectFrame, effect: Extract<Effect, { op: "sacrifice" }>, events: GameEvent[]): void {
   const who = playerRef(defs, state, frame, "who", effect.who, `Choose a player to sacrifice ${heroes(effect.amount)}`, events);
   if (who === undefined) return;
-  const own = who === null ? [] : heroesMatching(defs, state, who, { owner: "self" });
+  const paid = Array.from({ length: frame.pc }, (_, i) => frame.bindings[`hero${i}`]);
+  const own = who === null ? [] : heroesMatching(defs, state, who, { owner: "self" }).filter((h) => !paid.includes(h.hero));
   const left = Math.min(effect.amount - frame.pc, own.length);
   if (left <= 0) {
     state.stack.pop();

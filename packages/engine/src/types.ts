@@ -381,8 +381,11 @@ export type GameEvent =
   | { type: "HERO_DESTROYED"; player: PlayerId; owner: PlayerId; hero: CardView; item: CardView | null; itemTo?: PlayerId }
   /** `player` sacrificed their own hero: it and its `item` went to the discard pile. */
   | { type: "HERO_SACRIFICED"; player: PlayerId; hero: CardView; item: CardView | null }
-  /** A stolen hero's item went to the discard pile instead of moving with it (`itemFollowsStolenHero` off). */
-  | { type: "ITEM_DISCARDED"; player: PlayerId; item: CardView }
+  /**
+   * `player`'s item went to the discard pile without its hero: a stolen hero's item that doesn't move with it
+   * (`itemFollowsStolenHero` off), or one discarded instead of `savedHero`, which would have been destroyed or sacrificed.
+   */
+  | { type: "ITEM_DISCARDED"; player: PlayerId; item: CardView; savedHero?: CardView }
   /** `player` took `item` off `hero`, in their own party, back into their hand. */
   | { type: "ITEM_RETURNED"; player: PlayerId; hero: CardView; item: CardView }
   /** `player` took a card from `from`'s hand: at random, or one they chose after looking at it. `card` is present only in their two copies of the event. */
