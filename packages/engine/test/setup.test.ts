@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRoomEngine, type GameState } from "../src/index.js";
+import { createRoomEngine, DEFAULT_CONFIG, type GameState } from "../src/index.js";
 import { players, smallSet } from "./cards.js";
 
 const engine = createRoomEngine(smallSet());
@@ -29,10 +29,10 @@ describe("createGame setup", () => {
     expect(start("one").mainDeck).not.toEqual(start("two").mainDeck);
   });
 
-  it("deals 5 cards to each player from the main deck only", () => {
+  it("deals 5 cards to each player from the main deck only, and the first player draws 1 as their turn starts", () => {
     const state = start();
     for (const p of state.players) {
-      expect(p.hand).toHaveLength(5);
+      expect(p.hand).toHaveLength(p.id === state.activePlayer ? 6 : 5);
       for (const card of p.hand) expect(state.cards[card]).toMatch(/^(hero_|challenge|mod)/);
     }
   });
@@ -73,8 +73,20 @@ describe("createGame setup", () => {
 
   it("follows the config for hand size and monster count", () => {
     const state = start("seed", 2, { firstPlayerMethod: "random", startingHandSize: 2, activeMonsterCount: 1 });
-    for (const p of state.players) expect(p.hand).toHaveLength(2);
+    for (const p of state.players) expect(p.hand).toHaveLength(p.id === state.activePlayer ? 3 : 2);
     expect(state.activeMonsters).toHaveLength(1);
+  });
+
+  it("defaults to the printed rulebook's rules (#88)", () => {
+    expect(DEFAULT_CONFIG).toMatchObject({
+      drawAtStartOfTurn: true,
+      freeRollOnHeroPlay: true,
+      challengeTieWinner: "reroll",
+      rollFlagFollowsHero: true,
+      itemFollowsStolenHero: true,
+      leaderCountsForRequirements: false,
+      winCheckTiming: "startOfTurn",
+    });
   });
 
   it("shows every player and spectator the game's rule flags, which are public", () => {

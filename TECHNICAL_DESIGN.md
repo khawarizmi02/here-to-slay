@@ -129,16 +129,16 @@ This section is the engine's rules contract. Rules marked ⚙️ are config flag
 5. Turn order is clockwise from the first player.
 
 ### 3.3 Win conditions
-Checked immediately after any state change, not just at end of turn:
+Checked at the start of the player's own turn: a player who meets a condition then wins, before anything else in that turn. Meeting it at any other time doesn't end the game. ⚙️ `winCheckTiming` (default `"startOfTurn"`)
 - **Monster win:** a player has slain 3 monsters. ⚙️ `monstersToWin` (default 3)
 - **Class win:** a player's party contains 6 distinct classes. The Party Leader's class counts, and Mask items change a hero's class. ⚙️ `classesToWin` (default 6)
 
-The active player is checked first, then the others in turn order. A player who meets both conditions at once wins by monsters.
+A player who meets both conditions at once wins by monsters.
 
-If a win condition is met in the middle of a resolution, finish the current atomic effect and then end the game. ⚙️ `winCheckTiming` (default `"immediate"`)
+The other timings check every player, the active player first, then the others in turn order: `"immediate"` after any state change, finishing the current atomic effect first; `"endOfAction"` once an action has fully resolved.
 
 ### 3.4 Turn structure
-1. **Start of turn:** trigger "start of turn" passives. Optional free draw. ⚙️ `drawAtStartOfTurn` (default `false`)
+1. **Start of turn:** trigger "start of turn" passives. Free draw of 1 card. ⚙️ `drawAtStartOfTurn` (default `true`)
 2. **Action phase:** the player has 3 action points (AP). ⚙️ `actionPointsPerTurn`
 3. **End of turn:** if the player has more than 7 cards in hand, they discard down to 7. ⚙️ `handLimit`
 4. Pass to the next player clockwise.
@@ -175,7 +175,8 @@ Additional rules:
 - When a player plays a Hero, Item, or Magic card from hand, a **challenge window** opens.
 - Only **one** challenge can be made against a single card play. ⚙️ `maxChallengesPerPlay` (default 1)
 - The challenger discards the Challenge card. The challenger and the challenged player each roll 2d6, and modifiers can be played on both rolls.
-- If the challenger's total meets the threshold, the challenged card goes to the discard pile with no effect. ⚙️ `challengeTieWinner` (default `"challenger"`; **verify**, see Section 15)
+- The higher total wins. If the challenger wins, the challenged card goes to the discard pile with no effect.
+- On a tie, both players roll again, and a new Modifier Window opens on the new rolls; Modifiers played on the tied rolls stay spent (`CHALLENGE_TIED`). ⚙️ `challengeTieWinner` (default `"reroll"`; `"challenger"` or `"challenged"` give ties to that side)
 - Challenge cards and Modifier cards cannot themselves be challenged.
 - Playing a Challenge costs no AP.
 
@@ -210,14 +211,14 @@ export interface RuleConfig {
   activeMonsterCount: number;          // 3
   monstersToWin: number;               // 3
   classesToWin: number;                // 6
-  drawAtStartOfTurn: boolean;          // false
+  drawAtStartOfTurn: boolean;          // true
   freeRollOnHeroPlay: boolean;         // true
   maxChallengesPerPlay: number;        // 1
-  challengeTieWinner: "challenger" | "challenged"; // "challenger" — VERIFY
+  challengeTieWinner: "challenger" | "challenged" | "reroll"; // "reroll"
   rollFlagFollowsHero: boolean;        // true
   itemFollowsStolenHero: boolean;      // true
-  leaderCountsForRequirements: boolean; // true — VERIFY
-  winCheckTiming: "immediate" | "endOfAction"; // "immediate"
+  leaderCountsForRequirements: boolean; // false
+  winCheckTiming: "immediate" | "endOfAction" | "startOfTurn"; // "startOfTurn"
   leaderSelection: "random" | "draft"; // "random"
   firstPlayerMethod: "roll" | "random" | "firstSeat"; // "roll"
   responseWindowMs: number;            // 8000 (remote Seats only; local Seats have no countdown)
@@ -438,7 +439,7 @@ export type Requirement =
   | { kind: "none" };
 ```
 
-The Party Leader counts as a hero of its class for requirements. ⚙️ `leaderCountsForRequirements` (default `true`; see Section 15).
+Only heroes count for requirements, not the Party Leader. ⚙️ `leaderCountsForRequirements` (default `false`; `true` counts the leader as a hero of its class).
 
 ### 5.4 Passive abilities
 
@@ -824,8 +825,9 @@ The top of the stack is the last element. The engine always processes the top fr
     If freeRollOnHeroPlay, offer P1 confirmOptional "Roll for this hero's effect?"
 4b. P2 plays Challenge → pop window → push challengeDuel.
     - Challenger and defender both roll, then one Modifier Window opens on both rolls.
-      Each PLAY_MODIFIER names the roll it targets (`roll`). RULE-CHECK: Section 15.
-    - When everyone has passed, compare totals. Challenger wins → card to discard, cardPlay marked failed.
+      Each PLAY_MODIFIER names the roll it targets (`roll`).
+    - When everyone has passed, compare totals. A tie (under "reroll") → both roll again, new Modifier Window.
+      Challenger wins → card to discard, cardPlay marked failed.
       Defender wins → resolve cardPlay normally.
 5. Check win conditions.
 ```
@@ -1277,20 +1279,7 @@ expect(r.state.players[0].party).toHaveLength(2);
 
 ## 15. Rules to Verify Against the Physical Rulebook
 
-Defaults are in place, but the owner should check these against the printed rules and update the config:
-
-1. **Challenge tie:** does the challenger or the challenged player win on equal totals? (`challengeTieWinner`)
-2. **Free roll on hero play:** does playing a Hero let you immediately roll its effect within the same action? (`freeRollOnHeroPlay`)
-3. **Start-of-turn draw:** is there a free draw at the start of each turn? (`drawAtStartOfTurn`)
-4. **Leader for monster requirements:** does the Party Leader count toward requirements such as "2 heroes" or "1 Fighter"? (`leaderCountsForRequirements`)
-5. **Stolen hero's roll flag:** can a stolen hero be rolled again by its new owner in the same turn? (`rollFlagFollowsHero`)
-6. **Stolen hero's item:** does the item move with a stolen hero? (`itemFollowsStolenHero`)
-7. **Modifier timing:** can modifiers be played after other modifiers in any order until everyone passes? (Assumed yes.)
-8. **Mid-effect win:** does the game end the instant a win condition is met, even on another player's turn? (`winCheckTiming`)
-9. **Hand-limit discard:** chosen by the player? (Assumed yes.)
-10. **Modifiers in a Challenge:** do both players roll first, with one Modifier Window in which any player may modify either roll? (Assumed yes. `PLAY_MODIFIER` names its target roll.)
-
-When a rule is confirmed, update the default value in `config/defaults.ts` and remove it from this list.
+None open. Every rule here was checked against the printed rulebook on 2026-12-21, and the defaults in `packages/engine/src/config.ts` follow it. A rule found ambiguous later goes here, per §0 rule 6.
 
 ---
 

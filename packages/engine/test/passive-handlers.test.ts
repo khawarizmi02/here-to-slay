@@ -4,7 +4,7 @@ import { PASSIVE_HANDLERS, PENDING_PASSIVE_HANDLERS, type PassiveHandler } from 
 import { ACCEPT, DECLINE, createRoomEngine, type GameState } from "../src/index.js";
 import { stealHero } from "../src/party.js";
 import { players, smallSet } from "./cards.js";
-import { act, answer, awaiting, decision, defsWith, dice, equip, give, hand, inParty, party, passAll, rollHero } from "./scenario.js";
+import { act, answer, awaiting, decision, defsWith, dice, equip, give, hand, inParty, party, passAll, rollHero, TEST_RULES } from "./scenario.js";
 
 /** What each fixture handler run saw: who controls it, the card granting it, and its hook's context. */
 const runs: { controller: string; source: string; hook: unknown }[] = [];
@@ -37,7 +37,7 @@ function leadersWith(passive: object, defs: readonly CardDef[] = smallSet()) {
 
 function begin(e: ReturnType<typeof createRoomEngine>): GameState {
   runs.length = 0;
-  return e.createGame({ players: players(2), seed: "handlers", config: { firstPlayerMethod: "firstSeat", leaderSelection: "random" } });
+  return e.createGame({ players: players(2), seed: "handlers", config: { firstPlayerMethod: "firstSeat", leaderSelection: "random", ...TEST_RULES } });
 }
 
 describe("a passive with a handler", () => {

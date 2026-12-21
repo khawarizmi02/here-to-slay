@@ -35,8 +35,22 @@ export function defsWith(effects: Record<string, Effect> = {}, leaderBonus = 0, 
 
 export type Engine = ReturnType<typeof createRoomEngine>;
 
+/**
+ * The rules most engine tests are written for: no start-of-turn draw, wins
+ * as soon as they happen, the Party Leader counting for requirements, and
+ * ties to the challenger. The printed rulebook's defaults differ (#88), and
+ * their own tests set them; these keep hands, wins and Challenges simple
+ * where a test is about something else.
+ */
+export const TEST_RULES = {
+  drawAtStartOfTurn: false,
+  winCheckTiming: "immediate",
+  leaderCountsForRequirements: true,
+  challengeTieWinner: "challenger",
+} as const satisfies ConfigPatch;
+
 export function start(e: Engine, config: ConfigPatch = {}, count = 3): GameState {
-  return e.createGame({ players: players(count), seed: "heroes", config: { firstPlayerMethod: "firstSeat", ...config } });
+  return e.createGame({ players: players(count), seed: "heroes", config: { firstPlayerMethod: "firstSeat", ...TEST_RULES, ...config } });
 }
 
 /** Moves `card` into `player`'s hand from wherever it is. */

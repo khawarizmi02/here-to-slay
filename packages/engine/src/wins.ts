@@ -9,11 +9,12 @@ import type { CardIndex, GameEvent, GameState, PlayerId } from "./types.js";
  * the others in turn order; a player who has both wins by monsters. A win
  * clears the stack, discarding any Magic card still resolving, and any
  * pending Decision. A card still in limbo goes there too, unless a
- * successful Challenge already put it there.
+ * successful Challenge already put it there. With `only`, just that player
+ * is checked, as at the start of their turn under `winCheckTiming: "startOfTurn"`.
  */
-export function checkWin(defs: CardIndex, state: GameState, events: GameEvent[]): void {
+export function checkWin(defs: CardIndex, state: GameState, events: GameEvent[], only?: PlayerId): void {
   if (state.phase.kind === "gameOver" || state.turnOrder.length === 0) return;
-  for (const id of fromPlayer(state, state.activePlayer)) {
+  for (const id of only === undefined ? fromPlayer(state, state.activePlayer) : [only]) {
     if (playerState(state, id).slainMonsters.length >= state.config.monstersToWin) return win(state, id, "monsters", events);
     if (partyClasses(defs, state, id).size >= state.config.classesToWin) return win(state, id, "classes", events);
   }

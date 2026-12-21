@@ -73,14 +73,14 @@ export function closeModifierWindow(state: GameState): void {
 }
 
 /** What a roll in a Modifier Window leads to at its total: a hero's effect, a monster attack, or the Challenge it is one side of. */
-export type RollOutcome = "succeeds" | "fails" | "slain" | "nothing" | "defeated" | "challengeSucceeds" | "challengeFails";
+export type RollOutcome = "succeeds" | "fails" | "slain" | "nothing" | "defeated" | "challengeSucceeds" | "challengeFails" | "challengeTied";
 
 /**
  * What each roll in a Modifier Window leads to at its current total (§3.5,
  * §3.7): a hero roll succeeds at or above what it needs; a monster attack
  * slays at or above the slay value, is defeated at or below the defeat value,
  * and does nothing between; both rolls of a Challenge say whether it succeeds,
- * a tie going to `challengeTieWinner`. In the order of `rolls`.
+ * a tie going to `challengeTieWinner`, or, under "reroll", tied. In the order of `rolls`.
  */
 export function rollOutcomes(rolls: readonly WindowRoll[], config: Pick<RuleConfig, "challengeTieWinner">): RollOutcome[] {
   return rolls.map((r) => {
@@ -90,7 +90,7 @@ export function rollOutcomes(rolls: readonly WindowRoll[], config: Pick<RuleConf
     const challenger = side("challenger");
     const defender = side("defender");
     if (challenger === undefined || defender === undefined) throw new Error("A Challenge roll without the other side's");
-    return challengeSucceeds(config, challenger.total, defender.total) ? "challengeSucceeds" : "challengeFails";
+    return CHALLENGE_OUTCOME[challengeVerdict(config, challenger.total, defender.total)];
   });
 }
 
@@ -106,7 +106,14 @@ export function attackOutcome(total: number, slayAt: number, defeatAt: number): 
   return "nothing";
 }
 
-/** Whether a Challenge succeeds at these totals: the challenger wins outright, or ties when `challengeTieWinner` gives ties to them (§3.7). */
-export function challengeSucceeds(config: Pick<RuleConfig, "challengeTieWinner">, challengerTotal: number, defenderTotal: number): boolean {
-  return config.challengeTieWinner === "challenger" ? challengerTotal >= defenderTotal : challengerTotal > defenderTotal;
+const CHALLENGE_OUTCOME = { succeeds: "challengeSucceeds", fails: "challengeFails", tied: "challengeTied" } as const;
+
+/**
+ * How a Challenge comes out at these totals (§3.7): the higher total wins.
+ * A tie goes to the side `challengeTieWinner` names, or under "reroll" is
+ * tied, and both players roll again.
+ */
+export function challengeVerdict(config: Pick<RuleConfig, "challengeTieWinner">, challengerTotal: number, defenderTotal: number): "succeeds" | "fails" | "tied" {
+  if (challengerTotal !== defenderTotal) return challengerTotal > defenderTotal ? "succeeds" : "fails";
+  return { challenger: "succeeds", challenged: "fails", reroll: "tied" }[config.challengeTieWinner] as "succeeds" | "fails" | "tied";
 }

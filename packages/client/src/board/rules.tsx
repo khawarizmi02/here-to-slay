@@ -15,11 +15,17 @@ const SETTINGS: { [K in keyof RuleConfig]: { label: string; value(v: RuleConfig[
   drawAtStartOfTurn: { label: "Free draw at start of turn", value: onOff },
   freeRollOnHeroPlay: { label: "Free roll when a hero is played", value: onOff },
   maxChallengesPerPlay: { label: "Challenges per card played", value: String },
-  challengeTieWinner: { label: "A tied Challenge goes to", value: (v) => (v === "challenger" ? "The challenger" : "The challenged player") },
+  challengeTieWinner: {
+    label: "A tied Challenge goes to",
+    value: (v) => ({ challenger: "The challenger", challenged: "The challenged player", reroll: "Nobody: both roll again" })[v],
+  },
   rollFlagFollowsHero: { label: "A moved hero keeps its roll for the turn", value: onOff },
   itemFollowsStolenHero: { label: "A stolen hero keeps its item", value: onOff },
   leaderCountsForRequirements: { label: "Party Leader counts for monster requirements", value: onOff },
-  winCheckTiming: { label: "Wins are checked", value: (v) => (v === "immediate" ? "As soon as they happen" : "At the end of each action") },
+  winCheckTiming: {
+    label: "Wins are checked",
+    value: (v) => ({ immediate: "As soon as they happen", endOfAction: "At the end of each action", startOfTurn: "At the start of your turn" })[v],
+  },
   leaderSelection: { label: "Party Leaders", value: (v) => (v === "random" ? "Dealt at random" : "Drafted in Seat order") },
   firstPlayerMethod: {
     label: "First player",
@@ -147,9 +153,11 @@ export function RulesReference({ config, onClose }: { config?: RuleConfig | unde
               : `Up to ${plural(rules.maxChallengesPerPlay, "Challenge")} can be made against each card played.`}
           </li>
           <li>
-            The challenger and the player challenged both roll two dice, and the higher total wins; on a tie, the{" "}
-            {rules.challengeTieWinner === "challenger" ? "challenger" : "player challenged"} wins. If the challenger wins, the card is
-            discarded with no effect.
+            The challenger and the player challenged both roll two dice, and the higher total wins;{" "}
+            {rules.challengeTieWinner === "reroll"
+              ? "on a tie, both roll again, and Modifiers can be played on the new rolls."
+              : `on a tie, the ${rules.challengeTieWinner === "challenger" ? "challenger" : "player challenged"} wins.`}{" "}
+            If the challenger wins, the card is discarded with no effect.
           </li>
           <li>Challenge and Modifier cards can't be challenged.</li>
         </ul>
@@ -185,7 +193,9 @@ export function RulesReference({ config, onClose }: { config?: RuleConfig | unde
       <section>
         <h3>Winning</h3>
         <p>
-          You win {rules.winCheckTiming === "immediate" ? "at once" : "at the end of the action"}, on anyone's turn, when either is true:
+          {rules.winCheckTiming === "startOfTurn"
+            ? "You win at the start of your turn when either is true:"
+            : `You win ${rules.winCheckTiming === "immediate" ? "at once" : "at the end of the action"}, on anyone's turn, when either is true:`}
         </p>
         <ul>
           <li>You have slain {plural(rules.monstersToWin, "monster")}.</li>

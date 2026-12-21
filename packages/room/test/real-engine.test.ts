@@ -54,9 +54,10 @@ describe("a Room on the real engine", () => {
     for (const [seat, client] of clients) {
       const view = viewOf(client);
       expect(view.me).toBe(seat);
-      expect(view.hand).toHaveLength(5);
+      // The first player has drawn a card as their turn started.
+      expect(view.hand).toHaveLength(seat === seatIds[0] ? 6 : 5);
       expect(view.players.map((p) => p.id)).toEqual(seatIds);
-      expect(view.players.map((p) => p.handCount)).toEqual([5, 5, 5]);
+      expect(view.players.map((p) => p.handCount)).toEqual([6, 5, 5]);
       expect(view.activeMonsters).toHaveLength(3);
       expect(view.responseWindow).toBeNull();
       // The Host's Seat comes first, so firstSeat makes the Host go first.

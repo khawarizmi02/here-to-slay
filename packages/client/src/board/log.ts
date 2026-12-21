@@ -74,6 +74,8 @@ export function logLine(event: GameEvent, view: PlayerView, cards: CardLookup): 
       return `${who(event.player)} challenged ${whose(event.defender)} ${cards.name(event.target)}`;
     case "CHALLENGE_RESOLVED":
       return `The Challenge on ${cards.name(event.target)} ${event.succeeded ? "succeeded" : "failed"} (${event.challengerTotal} against ${event.defenderTotal})`;
+    case "CHALLENGE_TIED":
+      return `The Challenge on ${cards.name(event.target)} tied at ${event.total}: both roll again`;
     case "MONSTER_SLAIN":
       return null;
     case "MONSTER_REVEALED":

@@ -69,12 +69,15 @@ describe("the animation queue", () => {
     wait(300);
     expect(heroInParty()).toBe(true);
 
-    // Ending the turn has two events: TURN_ENDED, which has no line, then TURN_STARTED.
+    // Ending the turn has three events: TURN_ENDED, which has no line, TURN_STARTED, then the bot's start-of-turn draw.
     connection.receive(step(joined.state, endTurn, "s1", 4).msg);
     expect(logLines()).toHaveLength(2);
     wait(300);
     expect(logLines()[0]).toBe("Turn 2: Bot 1's turn");
     expect(screen.getByRole("region", { name: "Now playing" })).toHaveTextContent("Turn 2: Bot 1's turn");
+    expect(turnLine()).toHaveTextContent("Turn 1: your turn");
+    wait(300);
+    expect(logLines()).toHaveLength(4);
     expect(turnLine()).toHaveTextContent("Turn 1: your turn");
     wait(300);
     expect(turnLine()).toHaveTextContent("Turn 2: Bot 1's turn");

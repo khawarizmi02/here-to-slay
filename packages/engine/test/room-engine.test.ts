@@ -83,7 +83,8 @@ describe("player views", () => {
     expect(view.me).toBe("p2");
     expect(view.hand.map((c) => c.id)).toEqual(state.players[1]!.hand);
     expect(view.hand[0]!.def).toBe(state.cards[state.players[1]!.hand[0]!]);
-    expect(view.players.map((p) => p.handCount)).toEqual([5, 5, 5]);
+    // p1 goes first, and has drawn a card as their turn started.
+    expect(view.players.map((p) => p.handCount)).toEqual([6, 5, 5]);
     const json = JSON.stringify(view);
     for (const other of [state.players[0]!, state.players[2]!]) {
       for (const card of other.hand) expect(json).not.toContain(JSON.stringify(card));

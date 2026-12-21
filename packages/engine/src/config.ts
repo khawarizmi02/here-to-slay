@@ -16,11 +16,11 @@ export const RuleConfigSchema = z.strictObject({
   drawAtStartOfTurn: z.boolean(),
   freeRollOnHeroPlay: z.boolean(),
   maxChallengesPerPlay: count(0),
-  challengeTieWinner: z.enum(["challenger", "challenged"]),
+  challengeTieWinner: z.enum(["challenger", "challenged", "reroll"]),
   rollFlagFollowsHero: z.boolean(),
   itemFollowsStolenHero: z.boolean(),
   leaderCountsForRequirements: z.boolean(),
-  winCheckTiming: z.enum(["immediate", "endOfAction"]),
+  winCheckTiming: z.enum(["immediate", "endOfAction", "startOfTurn"]),
   leaderSelection: z.enum(["random", "draft"]),
   firstPlayerMethod: z.enum(["roll", "random", "firstSeat"]),
   /** A Room setting (remote Seats only); the engine accepts it but never reads it. */
@@ -38,14 +38,14 @@ export const DEFAULT_CONFIG: RuleConfig = {
   activeMonsterCount: 3,
   monstersToWin: 3,
   classesToWin: 6,
-  drawAtStartOfTurn: false, // RULE-CHECK: §15 item 3
-  freeRollOnHeroPlay: true, // RULE-CHECK: §15 item 2
+  drawAtStartOfTurn: true,
+  freeRollOnHeroPlay: true,
   maxChallengesPerPlay: 1,
-  challengeTieWinner: "challenger", // RULE-CHECK: §15 item 1
-  rollFlagFollowsHero: true, // RULE-CHECK: §15 item 5
-  itemFollowsStolenHero: true, // RULE-CHECK: §15 item 6
-  leaderCountsForRequirements: true, // RULE-CHECK: §15 item 4
-  winCheckTiming: "immediate", // RULE-CHECK: §15 item 8
+  challengeTieWinner: "reroll",
+  rollFlagFollowsHero: true,
+  itemFollowsStolenHero: true,
+  leaderCountsForRequirements: false,
+  winCheckTiming: "startOfTurn",
   leaderSelection: "random",
   firstPlayerMethod: "roll",
   responseWindowMs: 8000,

@@ -87,7 +87,9 @@ export function applyAction(defs: CardIndex, state: GameState, given: Action): A
     turnAction(defs, next, action as TurnAction, events);
   }
   // Under "immediate" this catches changes made outside the stack; under "endOfAction" it is the only check, once nothing is left resolving.
-  if (next.config.winCheckTiming === "immediate" || (next.stack.length === 0 && next.pendingDecision === null)) checkWin(defs, next, events);
+  // Under "startOfTurn" only `startTurn` checks.
+  const timing = next.config.winCheckTiming;
+  if (timing === "immediate" || (timing === "endOfAction" && next.stack.length === 0 && next.pendingDecision === null)) checkWin(defs, next, events);
   settleTurn(defs, next, events);
   return { ok: true, state: next, events };
 }

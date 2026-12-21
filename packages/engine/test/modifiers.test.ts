@@ -279,4 +279,9 @@ describe("rollOutcomes", () => {
     expect(rollOutcomes(duel(7, 7), { challengeTieWinner: "challenger" })).toEqual(["challengeSucceeds", "challengeSucceeds"]);
     expect(rollOutcomes(duel(7, 7), { challengeTieWinner: "challenged" })).toEqual(["challengeFails", "challengeFails"]);
   });
+
+  it("calls a Challenge tied at equal totals with challengeTieWinner \"reroll\"", () => {
+    expect(rollOutcomes(duel(7, 7), { challengeTieWinner: "reroll" })).toEqual(["challengeTied", "challengeTied"]);
+    expect(rollOutcomes(duel(8, 7), { challengeTieWinner: "reroll" })).toEqual(["challengeSucceeds", "challengeSucceeds"]);
+  });
 });

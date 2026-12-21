@@ -1,4 +1,4 @@
-import { challengeSucceeds, pushModifierWindow } from "./modifiers.js";
+import { challengeVerdict, pushModifierWindow } from "./modifiers.js";
 import { hasRule } from "./passives.js";
 import { fromPlayer, playerState } from "./players.js";
 import { pushTriggers } from "./stack.js";
@@ -82,7 +82,9 @@ export function pushChallengeWindow(defs: CardIndex, state: GameState, play: Car
 
 /**
  * Steps a duel: the challenger's roll, then the defender's, then one
- * Modifier Window on both, then the verdict. A successful Challenge sends the card to the discard pile with no
+ * Modifier Window on both, then the verdict. A tie under `challengeTieWinner:
+ * "reroll"` starts the duel over: both roll again, with a new Modifier Window,
+ * and the Modifiers already played stay spent. A successful Challenge sends the card to the discard pile with no
  * effect; the AP spent on it stays spent. A failed one lets the card resolve,
  * after another Challenge Window if `maxChallengesPerPlay` allows one.
  */
@@ -100,10 +102,16 @@ export function challengeDuelStep(defs: CardIndex, state: GameState, duel: Chall
     ]);
     return;
   }
+  const { challengerTotal, defenderTotal } = duel;
+  const verdict = challengeVerdict(state.config, challengerTotal, defenderTotal);
+  if (verdict === "tied") {
+    events.push({ type: "CHALLENGE_TIED", challenger: duel.challenger, defender: duel.defender, target: view(state, duel.target), total: challengerTotal });
+    Object.assign(duel, { challengerRoll: null, defenderRoll: null, challengerTotal: null, defenderTotal: null, modified: false });
+    return;
+  }
   state.stack.pop();
   const play = state.stack.at(-1) as CardPlayFrame;
-  const { challengerTotal, defenderTotal } = duel;
-  const succeeded = challengeSucceeds(state.config, challengerTotal, defenderTotal);
+  const succeeded = verdict === "succeeds";
   events.push({
     type: "CHALLENGE_RESOLVED",
     challenger: duel.challenger,

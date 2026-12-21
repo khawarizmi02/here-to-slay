@@ -366,6 +366,7 @@ const OUTCOME_WORDS: Record<RollOutcome, string> = {
   defeated: "defeated",
   challengeSucceeds: "Challenge succeeds",
   challengeFails: "Challenge fails",
+  challengeTied: "tie, both roll again",
 };
 
 type ChallengeRoll = Extract<WindowRoll, { rollKind: "challenge" }>;
@@ -381,8 +382,11 @@ function modifierWindowLine(view: PlayerView, rolls: WindowRoll[], cards: CardLo
   const challenger = challenge.find((r) => r.side === "challenger");
   const defender = challenge.find((r) => r.side === "defender");
   if (challenger && defender) {
-    const winner = rollOutcomes(rolls, view.config)[0] === "challengeSucceeds" ? challenger : defender;
-    return `${name(challenger.player)} challenges ${name(defender.player)}'s ${cards.name(challenger.target)}: ${challenger.total} vs ${defender.total}, ${name(winner.player)} is winning`;
+    const [outcome] = rollOutcomes(rolls, view.config);
+    const line = `${name(challenger.player)} challenges ${name(defender.player)}'s ${cards.name(challenger.target)}: ${challenger.total} vs ${defender.total}`;
+    if (outcome === "challengeTied") return `${line}, tied: both would roll again`;
+    const winner = outcome === "challengeSucceeds" ? challenger : defender;
+    return `${line}, ${name(winner.player)} is winning`;
   }
   return rolls
     .map((r) => {

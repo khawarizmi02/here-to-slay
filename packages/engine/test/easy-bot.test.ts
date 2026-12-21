@@ -262,7 +262,7 @@ describe("easy bot, a Modifier Window", () => {
   });
 
   it("settles a tied Challenge by the game's own rules: 5 + 2 ties the defender's 7", () => {
-    const tiedDuel = (tieWinner: "challenger" | "challenged") => {
+    const tiedDuel = (tieWinner: "challenger" | "challenged" | "reroll") => {
       const e = engine();
       const state = challengeWindow(e, game(e, { challengeTieWinner: tieWinner }));
       give(state, "p2", "mod#0");
@@ -273,6 +273,9 @@ describe("easy bot, a Modifier Window", () => {
     expect(choose(won.e, won.duel, "p2")).toMatchObject({ type: "PLAY_MODIFIER", player: "p2", card: "mod#0", value: 2 });
     const lost = tiedDuel("challenged");
     expect(choose(lost.e, lost.duel, "p2")).toEqual({ type: "PASS", player: "p2" });
+    // Under "reroll" the +2 only ties, which is rolled again: not a win, so it keeps the Modifier.
+    const tied = tiedDuel("reroll");
+    expect(choose(tied.e, tied.duel, "p2")).toEqual({ type: "PASS", player: "p2" });
   });
 
   it("lifts its own monster attack to the monster's slay value: 6 + 2 makes 8", () => {
