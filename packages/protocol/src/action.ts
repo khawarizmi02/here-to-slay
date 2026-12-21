@@ -24,6 +24,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("ROLL_HERO_EFFECT"), player, hero: card }),
   z.strictObject({ type: z.literal("ATTACK_MONSTER"), player, monster: card }),
   z.strictObject({ type: z.literal("DISCARD_AND_REDRAW"), player }),
+  z.strictObject({ type: z.literal("PULL_CARD"), player }),
   z.strictObject({ type: z.literal("END_TURN"), player }),
   // Responses
   z.strictObject({ type: z.literal("PLAY_CHALLENGE"), player, card }),

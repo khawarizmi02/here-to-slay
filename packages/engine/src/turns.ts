@@ -1,8 +1,8 @@
 import { decisionOptions, openDecision, type DecisionResolver } from "./decisions.js";
 import { fromPlayer, playerState } from "./players.js";
-import { handLimit } from "./passives.js";
+import { handLimit, hasRule, passiveSourcesAt } from "./passives.js";
 import { shuffle } from "./rng.js";
-import { pushTriggers, runStack } from "./stack.js";
+import { effectFrame, pushTriggers, runStack } from "./stack.js";
 import type { CardIndex, CardInstanceId, GameEvent, GameState, PlayerId, TurnFrame } from "./types.js";
 
 /** Cards a Discard and Redraw draws (§3.5). */
@@ -55,6 +55,29 @@ export function discardAndRedraw(defs: CardIndex, state: GameState, player: Play
 }
 
 /**
+ * Why `player` can't take the PULL_CARD action now, AP apart (`spendApToPull`,
+ * §5.4): null when no card of theirs grants it, undefined when they can.
+ */
+export function pullProblem(defs: CardIndex, state: GameState, player: PlayerId): string | null | undefined {
+  if (!hasRule(defs, state, player, "spendApToPull")) return null;
+  if (playerState(state, player).pulledThisTurn) return "Already pulled this turn";
+  if (!state.players.some((p) => p.id !== player && p.hand.length > 0)) return "No other player has cards";
+  return undefined;
+}
+
+/**
+ * PULL_CARD (`spendApToPull`, §5.4): once per turn, `player` picks another
+ * player with cards in hand (a `choosePlayer` Decision) and pulls one at
+ * random, as a `pull` effect whose source is the card granting the rule.
+ */
+export function pullCard(defs: CardIndex, state: GameState, player: PlayerId, events: GameEvent[]): void {
+  playerState(state, player).pulledThisTurn = true;
+  const { source } = passiveSourcesAt(defs, state, player, "rule").find((s) => s.passive.handler === "spendApToPull")!;
+  state.stack.push(effectFrame({ op: "pull", from: { choose: "otherWithCards" }, amount: 1 }, player, player, source));
+  runStack(defs, state, events);
+}
+
+/**
  * Starts `player`'s turn (§3.4, §6.3): fresh AP and a fresh roll for every
  * hero in play, then start-of-turn passives, then the optional free draw
  * (`drawAtStartOfTurn`). A hero rolls only on its owner's turn, so resetting
@@ -72,6 +95,8 @@ export function startTurn(defs: CardIndex, state: GameState, player: PlayerId, e
   for (const p of state.players) p.unchallengeable = false;
   // So does a turn's `rollBonusThisTurn`.
   for (const p of state.players) p.rollBonusThisTurn = 0;
+  // And a turn's PULL_CARD (`spendApToPull`).
+  for (const p of state.players) p.pulledThisTurn = false;
   state.phase = { kind: "action" };
   events.push({ type: "TURN_STARTED", player, turnNumber: state.turnNumber });
   state.stack.push({ kind: "turn", step: "startDraw" });

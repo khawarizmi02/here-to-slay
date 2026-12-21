@@ -462,6 +462,7 @@ function ActionBar({ view, control: given, act, notYourTurn }: { view: PlayerVie
     const c = given(type, subject);
     return notYourTurn ? { ...c, reason: "Not your turn" } : c;
   };
+  const pull = given("PULL_CARD");
   const maxAp = Math.max(view.actionPoints, 3);
   return (
     <section aria-label="Actions" className="action-bar">
@@ -470,6 +471,8 @@ function ActionBar({ view, control: given, act, notYourTurn }: { view: PlayerVie
       </span>
       <ControlButton label="Draw a card" control={control("DRAW_CARD")} onPick={pick} />
       <ControlButton label="Discard and redraw" control={control("DISCARD_AND_REDRAW")} onPick={pick} />
+      {/* Only a player with a card that grants it (`spendApToPull`) has this control. */}
+      {(pull.actions.length > 0 || pull.reason !== null) && <ControlButton label="Pull a card" control={pull} onPick={pick} />}
       <ControlButton label="End turn" control={control("END_TURN")} onPick={pick} />
     </section>
   );

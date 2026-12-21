@@ -79,6 +79,7 @@ export function createGame(opts: CreateGameOptions): GameState {
     protectedFrom: [],
     unchallengeable: false,
     rollBonusThisTurn: 0,
+    pulledThisTurn: false,
   }));
 
   const state: GameState = {

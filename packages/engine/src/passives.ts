@@ -59,7 +59,7 @@ function matches(passive: PassiveAbility, ctx: HookContext): boolean {
  * (§5.4). They never run: the code that picks a target, opens a Challenge
  * Window, offers a roll or discards a hero asks `hasRule` or `itemHasRule`.
  */
-export const RULES = ["heroesCannotBeDestroyed", "itemsCannotBeChallenged", "sealHeroEffect", "discardItemInsteadOfHero"] as const;
+export const RULES = ["heroesCannotBeDestroyed", "itemsCannotBeChallenged", "sealHeroEffect", "discardItemInsteadOfHero", "spendApToPull"] as const;
 export type Rule = (typeof RULES)[number];
 
 /** Whether `player` has a passive that sets `rule`. With `ctx.hero`, items count only when that hero wears them. */
@@ -91,6 +91,7 @@ const BASE_COST: Record<CostedAction, number> = {
   ROLL_HERO_EFFECT: 1,
   ATTACK_MONSTER: 2,
   DISCARD_AND_REDRAW: 3,
+  PULL_CARD: 1,
 };
 
 /**

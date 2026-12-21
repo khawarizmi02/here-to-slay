@@ -30,6 +30,8 @@ export interface PlayerState {
   unchallengeable: boolean;
   /** What every roll this player makes adds until the turn ends (`rollBonusThisTurn`, §5.5). */
   rollBonusThisTurn: number;
+  /** Whether this player has taken the PULL_CARD action this turn (`spendApToPull`, §5.4). */
+  pulledThisTurn: boolean;
 }
 
 /** What `protectParty` keeps a party's heroes safe from. */

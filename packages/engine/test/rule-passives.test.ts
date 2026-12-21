@@ -1,7 +1,7 @@
 import { CardLoadError, loadCardDefs, type Effect } from "@here-to-slay/cards";
 import { describe, expect, it } from "vitest";
-import { createRoomEngine, type GameState } from "../src/index.js";
-import { act, answer, awaiting, decision, engineWith, equip, give, hand, inParty, party, passAll, rollHero, start, type Engine } from "./scenario.js";
+import { createEasyBot, createRoomEngine, type GameState } from "../src/index.js";
+import { act, answer, awaiting, decision, defsWith, engineWith, equip, give, hand, inParty, party, passAll, rollHero, start, type Engine } from "./scenario.js";
 
 /** A monster whose reward is the rule `handler`. Made up: no real card data. */
 const ruleMonster = (handler: string) => ({
@@ -43,7 +43,6 @@ describe("loading a rule passive", () => {
     expect(load({ hook: "rule" })).toThrow(CardLoadError);
     expect(load({ hook: "rule", handler: "noSuchRule" })).toThrow(/field "reward.handler": unknown rule "noSuchRule"/);
     expect(load({ hook: "rule", handler: "challengerDiscards" })).toThrow(/unknown rule "challengerDiscards"/);
-    expect(load({ hook: "rule", handler: "spendApToPull" })).toThrow(/unknown rule "spendApToPull"/);
   });
 
   it("fails loudly for a rule on any other hook, where it would do nothing", () => {
@@ -257,5 +256,66 @@ describe("discardItemInsteadOfHero", () => {
     const before = hand(state, "p2").length;
     const r = rollHero(e, state, "destroyer");
     expect(hand(r.state, "p2")).toHaveLength(before);
+  });
+});
+
+describe("spendApToPull", () => {
+  const engine = () => engineWith({}, 0, [ruleMonster("spendApToPull")]);
+  const pull = { type: "PULL_CARD", player: "p1" } as const;
+  const legal = (e: Engine, state: GameState) => e.getLegalActions(state, "p1").filter((a) => a.type === "PULL_CARD");
+  const blocked = (e: Engine, state: GameState) => e.getPlayerView(state, "p1").blockedActions.filter((b) => b.type === "PULL_CARD");
+
+  it("spends 1 AP to pull a card at random from a player the slayer picks", () => {
+    const e = engine();
+    const state = slain(start(e), "p1");
+    expect(legal(e, state)).toEqual([pull]);
+    const before = [...hand(state, "p2")];
+    const asked = act(e, state, pull).state;
+    expect(asked.actionPoints).toBe(2);
+    expect(decision(asked).player).toBe("p1");
+    expect(decision(asked).options.map((o) => o.id)).toEqual(["p2", "p3"]);
+    const r = answer(e, asked, "p2");
+    const pulled = r.events.find((ev) => ev.type === "CARD_PULLED");
+    expect(pulled).toMatchObject({ player: "p1", from: "p2" });
+    const card = (pulled as { card: { id: string } }).card.id;
+    expect(before).toContain(card);
+    expect(hand(r.state, "p1")).toContain(card);
+    expect(hand(r.state, "p2")).toHaveLength(before.length - 1);
+    expect(r.state.stack).toEqual([]);
+    expect(r.state.phase).toEqual({ kind: "action" });
+  });
+
+  it("is once per turn, and comes back on the slayer's next turn", () => {
+    const e = engine();
+    let state = answer(e, act(e, slain(start(e), "p1"), pull).state, "p2").state;
+    expect(legal(e, state)).toEqual([]);
+    expect(blocked(e, state)).toEqual([{ type: "PULL_CARD", reason: "Already pulled this turn" }]);
+    for (const player of ["p1", "p2", "p3"]) state = act(e, state, { type: "END_TURN", player }).state;
+    expect(state.activePlayer).toBe("p1");
+    expect(legal(e, state)).toEqual([pull]);
+  });
+
+  it("is blocked when no other player has cards in hand", () => {
+    const e = engine();
+    const state = slain(start(e), "p1");
+    for (const p of state.players) if (p.id !== "p1") p.hand = [];
+    expect(legal(e, state)).toEqual([]);
+    expect(blocked(e, state)).toEqual([{ type: "PULL_CARD", reason: "No other player has cards" }]);
+  });
+
+  it("is no action at all for a player without the rule", () => {
+    const e = engine();
+    const state = slain(start(e), "p2");
+    expect(legal(e, state)).toEqual([]);
+    expect(blocked(e, state)).toEqual([]);
+    expect(e.applyAction(state, pull).ok).toBe(false);
+  });
+
+  it("is taken by the easy bot before a draw", () => {
+    const e = engine();
+    const state = slain(start(e), "p1");
+    const bot = createEasyBot(defsWith({}, 0, [ruleMonster("spendApToPull")]), () => 0.5);
+    const legalNow = e.getLegalActions(state, "p1").filter((a) => a.type === "PULL_CARD" || a.type === "DRAW_CARD" || a.type === "END_TURN");
+    expect(bot.chooseAction(e.getPlayerView(state, "p1") as never, legalNow)).toEqual(pull);
   });
 });

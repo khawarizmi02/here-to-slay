@@ -160,9 +160,11 @@ export function createEasyBot(cardDefs: readonly CardDef[], random: () => number
       }),
     // 5. Play Magic.
     () => legal.find((a) => a.type === "PLAY_MAGIC"),
-    // 6. Draw.
+    // 6. Pull a card, which costs what a draw does and takes it from an opponent.
+    () => legal.find((a) => a.type === "PULL_CARD"),
+    // 7. Draw.
     () => legal.find((a) => a.type === "DRAW_CARD"),
-    // 7. End the turn.
+    // 8. End the turn.
     () => legal.find((a) => a.type === "END_TURN"),
   ];
 
