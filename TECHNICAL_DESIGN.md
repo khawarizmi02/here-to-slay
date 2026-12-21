@@ -154,6 +154,7 @@ If a win condition is met in the middle of a resolution, finish the current atom
 | `ROLL_HERO_EFFECT` | 1 AP | Roll 2d6 for a hero in own party that hasn't attempted a roll this turn. Success if the total, after modifiers, is at least the hero's requirement |
 | `ATTACK_MONSTER` | 2 AP | The party must meet the monster's requirements. Roll 2d6. Total ≥ slay value: slain. Total ≤ defeat value: apply the monster's penalty. Otherwise nothing happens |
 | `DISCARD_AND_REDRAW` | 3 AP | Discard the whole hand, draw 5 |
+| `PULL_CARD` | 1 AP | Only with the `spendApToPull` rule (§5.4), once per turn: pull a card at random from another player's hand |
 | `END_TURN` | 0 AP | Ends the turn early |
 
 Additional rules:
@@ -506,6 +507,7 @@ The engine's handlers are listed in `packages/engine/src/handlers.ts`. Card load
 | `itemsCannotBeChallenged` | as a Challenge Window would open | No Challenge Window opens on an Item card the controller plays, Cursed or not. Their Heroes and Magic cards can still be Challenged. |
 | `sealHeroEffect` | where a hero's roll is offered | On an item: the hero wearing it can't be rolled for, by an action (blocked with "Its item stops its effect"), a free roll or another card's effect. |
 | `discardItemInsteadOfHero` | as a hero would be destroyed or sacrificed | On an item: the item goes to the discard pile instead and the hero stays (`ITEM_DISCARDED` with `savedHero`). No Decision. Nothing was destroyed or sacrificed, so no `onHeroLeaveParty` passive runs and `destroyKeepItem` takes nothing. `beforeHeroDestroyed` passives still run first, so a destroyer may steal the hero instead. In a `sacrifice` of several heroes, a saved hero counts as one of them and isn't picked again. |
+| `spendApToPull` | where the turn actions are listed | The controller has the `PULL_CARD` turn action (§3.5): once per turn, for 1 AP (a `modifyActionCost` passive can change it), they pick another player with cards in hand (a `choosePlayer` Decision) and pull one at random, as a `pull` effect sourced by the card. Blocked with "Already pulled this turn" or "No other player has cards". Not a card play, so no Challenge Window. A player without the rule has no such control. |
 
 ### 5.5 Extensibility for expansions
 - New classes: extend `HeroClass` and update `classesToWin`.
@@ -676,6 +678,7 @@ export type Action =
   | { type: "ROLL_HERO_EFFECT"; player: PlayerId; hero: CardInstanceId }
   | { type: "ATTACK_MONSTER"; player: PlayerId; monster: CardInstanceId }
   | { type: "DISCARD_AND_REDRAW"; player: PlayerId }
+  | { type: "PULL_CARD"; player: PlayerId } // only with `spendApToPull` (§5.4)
   | { type: "END_TURN"; player: PlayerId }
   // Responses (any player, during a response window)
   | { type: "PLAY_CHALLENGE"; player: PlayerId; card: CardInstanceId }
@@ -1101,7 +1104,8 @@ Rules in priority order:
 3. Roll unused heroes whose requirement is achievable.
 4. Play an Item on its best hero, or a Cursed item on the leading opponent's hero.
 5. Play Magic.
-6. Draw.
+6. Pull a card, when it has `spendApToPull`.
+7. Draw.
 
 Responses:
 - Challenge a card if the player who played it is close to winning, or randomly 20% of the time.

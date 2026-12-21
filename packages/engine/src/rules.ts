@@ -9,7 +9,7 @@ import { playableItems, playableMagic, playCard } from "./plays.js";
 import { attackableMonsters, attackMonster } from "./monsters.js";
 import { leaderChosen } from "./setup.js";
 import { runStack, stackAnswered } from "./stack.js";
-import { canDraw, discardAndRedraw, drawCards, endTurn, handLimitDiscarded, settleTurn } from "./turns.js";
+import { canDraw, discardAndRedraw, drawCards, endTurn, handLimitDiscarded, pullCard, pullProblem, settleTurn } from "./turns.js";
 import { checkWin } from "./wins.js";
 import type { DecisionResolver } from "./decisions.js";
 import type { Action, ApplyResult, CardIndex, GameEvent, GameState, PendingDecision, PlayerId } from "./types.js";
@@ -50,6 +50,7 @@ export function getLegalActions(defs: CardIndex, state: GameState, player: Playe
   if (affordable("ROLL_HERO_EFFECT")) for (const hero of rollableHeroes(defs, state, player)) actions.push({ type: "ROLL_HERO_EFFECT", player, hero });
   if (affordable("ATTACK_MONSTER")) for (const monster of attackableMonsters(defs, state, player)) actions.push({ type: "ATTACK_MONSTER", player, monster });
   if (affordable("DISCARD_AND_REDRAW")) actions.push({ type: "DISCARD_AND_REDRAW", player });
+  if (affordable("PULL_CARD") && pullProblem(defs, state, player) === undefined) actions.push({ type: "PULL_CARD", player });
   actions.push({ type: "END_TURN", player });
   return actions;
 }
@@ -117,6 +118,9 @@ function turnAction(defs: CardIndex, state: GameState, action: TurnAction, event
     case "DISCARD_AND_REDRAW":
       discardAndRedraw(defs, state, action.player, events);
       runStack(defs, state, events);
+      break;
+    case "PULL_CARD":
+      pullCard(defs, state, action.player, events);
       break;
     case "END_TURN":
       endTurn(defs, state, events);

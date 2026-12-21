@@ -213,9 +213,7 @@ function stealInsteadOfDestroy(defs: CardIndex, state: GameState, frame: EffectF
  * ever run. Until then those cards keep them on a `modifyRollTotal` passive
  * with no value, which adds nothing.
  */
-export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {
-  spendApToPull: "#135",
-};
+export const PENDING_PASSIVE_HANDLERS: Readonly<Record<string, string>> = {};
 
 /** The passive handler named `name`. Throws for a pending handler, or one the engine doesn't know. */
 export function passiveHandler(name: string): PassiveHandler {

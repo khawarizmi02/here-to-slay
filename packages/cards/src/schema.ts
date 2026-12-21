@@ -188,6 +188,7 @@ export const COSTED_ACTIONS = [
   "ROLL_HERO_EFFECT",
   "ATTACK_MONSTER",
   "DISCARD_AND_REDRAW",
+  "PULL_CARD",
 ] as const;
 export const CostedActionSchema = z.enum(COSTED_ACTIONS);
 export type CostedAction = z.infer<typeof CostedActionSchema>;

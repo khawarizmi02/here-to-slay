@@ -5,7 +5,7 @@ import { actionCost } from "./passives.js";
 import { playerState } from "./players.js";
 import { meetsRequirement, monsterDef } from "./monsters.js";
 import { turnActionsOpen } from "./rules.js";
-import { canDraw } from "./turns.js";
+import { canDraw, pullProblem } from "./turns.js";
 import type { BlockedAction, CardIndex, CardInstanceId, GameState, PlayerId } from "./types.js";
 
 /** A control the active player sees, and why it can't be used apart from AP, if it can't. */
@@ -24,7 +24,7 @@ interface Control {
  *
  * The controls are Draw, Discard and Redraw, an Attack on each face-up
  * monster, playing each hero, item and Magic card in hand, and rolling each
- * hero in the party. Each one is either legal or listed here, never both.
+ * hero in the party, and Pull a Card for a player with `spendApToPull`. Each one is either legal or listed here, never both.
  * When a control fails for several causes, the reason is the one that isn't
  * about AP, since spending AP elsewhere won't fix it; failing that, the AP
  * it needs.
@@ -67,6 +67,8 @@ function controls(defs: CardIndex, state: GameState, player: PlayerId): Control[
     list.push({ type: "ATTACK_MONSTER", subject: monster, ...(met ? {} : { problem: `Needs ${describeRequirement(requirement)}` }) });
   }
   list.push({ type: "DISCARD_AND_REDRAW" });
+  const pull = pullProblem(defs, state, player);
+  if (pull !== null) list.push({ type: "PULL_CARD", ...(pull === undefined ? {} : { problem: pull }) });
   return list;
 }
 
