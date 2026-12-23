@@ -22,8 +22,11 @@ test("one player beats a bot, or loses to it, on this device", async ({ page }) 
   await expect(gameOver(page)).toHaveText(/^(Alice|Bot 1) wins!$/);
 });
 
+/** Seeds a game Alice, the Host, goes first in. */
+const ALICE_FIRST_SEED = "alice-1";
+
 test("the Host's rules set the game: hand size and monsters to win", async ({ page }) => {
-  await page.goto("/");
+  await page.goto(`/?seed=${ALICE_FIRST_SEED}`);
   await page.getByLabel("Your name").fill("Alice");
   await page.getByRole("button", { name: "Play on this device" }).click();
   await page.getByLabel("Hand size").fill("2");
@@ -33,7 +36,9 @@ test("the Host's rules set the game: hand size and monsters to win", async ({ pa
   await expect(page.getByRole("listitem")).toHaveCount(2);
   await page.getByRole("button", { name: "Start game" }).click();
 
-  await expect(hand(page).getByRole("button")).toHaveCount(2);
+  // Alice goes first: the 2 cards dealt, and the free draw her turn starts with.
+  await expect(page.getByText("Turn 1: your turn")).toBeVisible();
+  await expect(hand(page).getByRole("button")).toHaveCount(3);
   for (let step = 0; step < 500 && !(await gameOver(page).isVisible()); step++) await takeOneAction(page);
   await expect(gameOver(page)).toBeVisible();
   // One monster to win ends the game on the first one slain.

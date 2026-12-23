@@ -170,7 +170,9 @@ function roll(defs: CardIndex, state: GameState, frame: RollFrame, events: GameE
   const ctx: HookContext =
     frame.rollKind === "heroEffect"
       ? { rollKind: frame.rollKind, heroClass: heroClass(defs, state, frame.hero), hero: frame.hero }
-      : { rollKind: frame.rollKind };
+      : frame.rollKind === "challenge"
+        ? { rollKind: frame.rollKind, side: frame.side }
+        : { rollKind: frame.rollKind };
   // A Challenge roll counts the roller's leader and monster bonuses (§7.3: any roll does), but no item's (§5.4).
   if (frame.stage === "beforeRoll") {
     frame.stage = "dice";

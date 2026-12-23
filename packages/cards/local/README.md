@@ -18,7 +18,7 @@ An empty file holds `[]`. No other JSON files may sit here.
 
 ## Art
 
-Card images go in `art/`, also never committed. A card shows one when its `art` field names a file there, such as `"art": "hero_bard_01.png"` (PNG, JPEG, WebP, AVIF, GIF or SVG). The image covers the card in every card view and in the zoom; the card's name and text stay underneath for screen readers. A card with no `art`, or whose file isn't there, is drawn as it is without art.
+Card images go in `art/`, also never committed. A card shows one when its `art` field names a file there, such as `"art": "hero_bard_01.png"` (PNG, JPEG, WebP, AVIF, GIF or SVG). The image stands in for the card in every card view and in the zoom, with any buttons below it; the card's name and text stay for screen readers. A card with no `art`, or whose file isn't there, is drawn as it is without art.
 
 ## How it is used
 

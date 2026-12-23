@@ -96,6 +96,19 @@ button {
   background: color-mix(in srgb, #d4a017 15%, Canvas);
 }
 
+/* A hand the player was shown, until they close it. */
+.seen-hand {
+  padding: 8px;
+  border: 2px solid currentColor;
+  border-radius: 8px;
+}
+
+.seen-hand > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 /* The card the latest play or roll is about, and whose it is. */
 .spotlight {
   display: flex;
@@ -236,34 +249,31 @@ main.board {
 }
 
 /*
- * Local card art (§12.4): an image over the whole HTML card, which stays
- * underneath for screen readers. The card takes a playing card's shape, and
- * what follows the art (a Play button, an equipped item) sits on top of it,
- * at the bottom.
+ * Local card art (§12.4): the image stands in for the HTML card, whose name
+ * and text stay for screen readers, unseen. What follows the art (a Play
+ * button, an equipped item) sits below it, so it never covers what is printed.
  */
 .card {
   position: relative;
 }
 
-.card:has(> .card-art) {
-  aspect-ratio: 63 / 88;
-  justify-content: flex-end;
+.card:has(> .card-art) > :is(.card-name, .card-subtitle, .card-text, dl) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
   overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .card-art {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
+  display: block;
   width: 100%;
-  height: 100%;
+  aspect-ratio: 63 / 88;
   object-fit: cover;
+  border-radius: 4px;
   pointer-events: none;
-}
-
-.card-art ~ * {
-  position: relative;
-  z-index: 2;
 }
 
 /*
@@ -271,24 +281,9 @@ main.board {
  * card's shape their art would be cropped top and bottom, losing the text
  * printed there.
  */
-.card-leader:has(> .card-art),
-.card-monster:has(> .card-art) {
+.card-leader > .card-art,
+.card-monster > .card-art {
   aspect-ratio: 7 / 12;
-}
-
-/* A Monster's requirement, penalty and reward are printed at the bottom, so its Attack control sits at the top. */
-.card-monster:has(> .card-art) {
-  justify-content: flex-start;
-}
-
-.card-monster > .card-art ~ * {
-  order: -1;
-}
-
-/* A control over art, and the reason it is disabled, stay readable. */
-.card-art ~ .control {
-  border-radius: 4px;
-  background: color-mix(in srgb, Canvas 85%, transparent);
 }
 
 .card:hover,
@@ -325,6 +320,12 @@ main.board {
   font-size: 1rem;
   pointer-events: none;
   box-shadow: 0 8px 32px rgb(0 0 0 / 0.4);
+}
+
+/* Zoomed art fills the card. */
+.card.card-zoom:has(> .card-art) {
+  padding: 0;
+  overflow: hidden;
 }
 
 /* A zoomed tall card is wider, so the small print at its bottom can be read, but never taller than the screen. */

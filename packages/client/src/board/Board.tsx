@@ -102,6 +102,8 @@ function Table({ view: payload, log, playing, responseOptions, deadline, act, on
 
         <SpotlightArea view={view} events={events} />
 
+        <SeenHand view={view} events={events} />
+
         {playing && (
           <section aria-label="Now playing" className="now-playing">
             {/* Keyed by the event's place in the log, so each one plays its own highlight. */}
@@ -247,6 +249,42 @@ function SpotlightArea({ view, events }: { view: PlayerView; events: GameEvent[]
       </p>
       {/* Keyed by the card, so a zoom on the one before closes when the next replaces it. */}
       <CardView key={shown.card.id} card={shown.card} />
+    </section>
+  );
+}
+
+/**
+ * Another player's hand this Seat was shown, card by card, until it closes it
+ * or its next turn starts: the log line alone is easy to miss. Not shown while
+ * the Seat has a Decision, or once it took a card from that hand, since then
+ * the Decision itself showed the cards.
+ */
+function SeenHand({ view, events }: { view: PlayerView; events: GameEvent[] }) {
+  const [closed, setClosed] = useState<string | null>(null);
+  const at = events.map((e) => e.type === "HAND_SEEN" && e.player === view.me && e.cards !== undefined).lastIndexOf(true);
+  const seen = events[at];
+  if (seen?.type !== "HAND_SEEN" || seen.cards === undefined) return null;
+  const key = `${view.me}:${at}`;
+  const over = events.slice(at + 1).some((e) => (e.type === "TURN_STARTED" && e.player === view.me) || (e.type === "CARD_PULLED" && e.player === view.me && e.from === seen.target));
+  if (over || closed === key || view.pendingDecision?.player === view.me) return null;
+  const title = `${nameIn(view, seen.target)}'s hand`;
+  return (
+    <section aria-label={title} className="seen-hand">
+      <header>
+        <p>{title}, as you saw it</p>
+        <button type="button" onClick={() => setClosed(key)}>
+          Close
+        </button>
+      </header>
+      {seen.cards.length === 0 ? (
+        <p>No cards</p>
+      ) : (
+        <div className="hand">
+          {seen.cards.map((c) => (
+            <CardView key={c.id} card={c} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }
