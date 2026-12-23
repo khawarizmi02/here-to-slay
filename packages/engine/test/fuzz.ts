@@ -183,7 +183,7 @@ export function fuzzConfig(i: number): ConfigPatch {
   return {
     leaderSelection: pick(["random", "draft"] as const),
     firstPlayerMethod: pick(["roll", "random", "firstSeat"] as const),
-    winCheckTiming: pick(["immediate", "endOfAction"] as const),
+    winCheckTiming: pick(["immediate", "endOfAction", "startOfTurn"] as const),
     drawAtStartOfTurn: pick([false, true]),
     freeRollOnHeroPlay: pick([true, false]),
     rollFlagFollowsHero: pick([true, false]),
@@ -191,7 +191,7 @@ export function fuzzConfig(i: number): ConfigPatch {
     leaderCountsForRequirements: pick([true, false]),
     // More than one Challenge per play is left to the unit tests: random play then Challenges so much that some games crawl past the action cap.
     maxChallengesPerPlay: pick([1, 0]),
-    challengeTieWinner: pick(["challenger", "challenged"] as const),
+    challengeTieWinner: pick(["challenger", "challenged", "reroll"] as const),
   };
 }
 

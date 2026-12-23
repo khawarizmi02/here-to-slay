@@ -428,6 +428,8 @@ export type GameEvent =
       defenderTotal: number;
       succeeded: boolean;
     }
+  /** A Challenge's rolls tied at `total` under `challengeTieWinner: "reroll"`: both players roll again. */
+  | { type: "CHALLENGE_TIED"; challenger: PlayerId; defender: PlayerId; target: CardView; total: number }
   /** `player` slew `monster`: it went to their slain pile. */
   | { type: "MONSTER_SLAIN"; player: PlayerId; monster: CardView }
   /** `monster` was revealed from the monster deck to fill an empty slot. */

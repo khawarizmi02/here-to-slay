@@ -3,6 +3,7 @@ import { fromPlayer, playerState } from "./players.js";
 import { handLimit, hasRule, passiveSourcesAt } from "./passives.js";
 import { shuffle } from "./rng.js";
 import { effectFrame, pushTriggers, runStack } from "./stack.js";
+import { checkWin } from "./wins.js";
 import type { CardIndex, CardInstanceId, GameEvent, GameState, PlayerId, TurnFrame } from "./types.js";
 
 /** Cards a Discard and Redraw draws (§3.5). */
@@ -83,7 +84,9 @@ export function pullCard(defs: CardIndex, state: GameState, player: PlayerId, ev
  * (`drawAtStartOfTurn`). A hero rolls only on its owner's turn, so resetting
  * them all leaves a hero stolen mid-turn with the flag it had for that turn.
  * Any protection `player` put on their party ends, and every player's cards
- * can be challenged again and rolls without a turn's roll bonus.
+ * can be challenged again and rolls without a turn's roll bonus. Under
+ * `winCheckTiming: "startOfTurn"`, `player` wins here, before anything else
+ * in the turn, if they meet a win condition.
  */
 export function startTurn(defs: CardIndex, state: GameState, player: PlayerId, events: GameEvent[]): void {
   state.activePlayer = player;
@@ -99,6 +102,11 @@ export function startTurn(defs: CardIndex, state: GameState, player: PlayerId, e
   for (const p of state.players) p.pulledThisTurn = false;
   state.phase = { kind: "action" };
   events.push({ type: "TURN_STARTED", player, turnNumber: state.turnNumber });
+  // Under "startOfTurn" a player wins only here, if they still meet a win condition as their turn starts.
+  if (state.config.winCheckTiming === "startOfTurn") {
+    checkWin(defs, state, events, player);
+    if (state.winner !== null) return;
+  }
   state.stack.push({ kind: "turn", step: "startDraw" });
   pushTriggers(defs, state, player, "onTurnStart");
   runStack(defs, state, events);

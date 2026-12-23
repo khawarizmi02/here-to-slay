@@ -209,6 +209,8 @@ export function createEasyBot(cardDefs: readonly CardDef[], random: () => number
       const [outcome] = rollOutcomes(rolls, view.config);
       if (first.rollKind !== "challenge") return goes(first.player, outcome === "succeeds" || outcome === "slain");
       const player = (side: "challenger" | "defender") => rolls.find((r) => r.rollKind === "challenge" && r.side === side)!.player;
+      // A tie is rolled again: no good to either side, so a side `me` is on wants to break it.
+      if (outcome === "challengeTied") return [player("challenger"), player("defender")].includes(me.id) ? false : undefined;
       const succeeds = outcome === "challengeSucceeds";
       return goes(player("challenger"), succeeds) ?? goes(player("defender"), !succeeds);
     };

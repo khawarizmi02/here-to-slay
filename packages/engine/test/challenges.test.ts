@@ -3,7 +3,7 @@ import type { ConfigPatch } from "@here-to-slay/protocol";
 import { loadCardDefs } from "@here-to-slay/cards";
 import { createRoomEngine, type GameState } from "../src/index.js";
 import { smallSet } from "./cards.js";
-import { act, actPassing, awaiting, decision, dice, engineWith, give, hand, inParty, leader, party, passAll, start, type Engine } from "./scenario.js";
+import { act, actPassing, awaiting, decision, dice, engineWith, give, hand, inParty, leader, party, passAll, passWindow, start, type Engine } from "./scenario.js";
 
 /*
  * Challenge Windows and Challenge duels (TECHNICAL_DESIGN.md §3.7, §7.1,
@@ -174,10 +174,25 @@ describe("a Challenge", () => {
     expect(decision(r.state)).toMatchObject({ player: "p1", kind: "confirmOptional" });
   });
 
-  it("ties go to the challenger by default", () => {
+  it("ties go to the challenger with challengeTieWinner \"challenger\"", () => {
     const e = engine();
-    const r = actPassing(e, dice(challengeable(e), 3, 4, 5, 2), CHALLENGE);
+    const r = actPassing(e, dice(challengeable(e, { challengeTieWinner: "challenger" }), 3, 4, 5, 2), CHALLENGE);
     expect(r.events.at(-1)).toMatchObject({ type: "CHALLENGE_RESOLVED", challengerTotal: 7, defenderTotal: 7, succeeded: true });
+    expect(party(r.state, "p1")).toEqual([]);
+  });
+
+  it("with challengeTieWinner \"reroll\", a tie has both roll again, with a new Modifier Window", () => {
+    const e = engine();
+    // A 7–7 tie, then 6 + 6 against 1 + 1.
+    const duel = act(e, dice(challengeable(e, { challengeTieWinner: "reroll" }), 3, 4, 5, 2, 6, 6, 1, 1), CHALLENGE).state;
+    const tied = passWindow(e, duel);
+    expect(tied.events.find((ev) => ev.type === "CHALLENGE_TIED")).toMatchObject({ challenger: "p3", defender: "p1", total: 7 });
+    expect(tied.events.some((ev) => ev.type === "CHALLENGE_RESOLVED")).toBe(false);
+    expect(tied.events.filter((ev) => ev.type === "DICE_ROLLED")).toHaveLength(2);
+    expect(awaiting(e, tied.state)).not.toEqual([]);
+    expect(e.getPlayerView(tied.state, "p1").responseWindow).toMatchObject({ kind: "modifier", rolls: [{ total: 12 }, { total: 2 }] });
+    const r = passAll(e, tied.state);
+    expect(r.events.find((ev) => ev.type === "CHALLENGE_RESOLVED")).toMatchObject({ challengerTotal: 12, defenderTotal: 2, succeeded: true });
     expect(party(r.state, "p1")).toEqual([]);
   });
 

@@ -3,11 +3,12 @@ import type { Action, ConfigPatch } from "@here-to-slay/protocol";
 import { describe, expect, it } from "vitest";
 import { createRoomEngine, type GameState } from "../src/index.js";
 import { players, smallSet } from "./cards.js";
+import { TEST_RULES } from "./scenario.js";
 
 const engine = createRoomEngine(smallSet());
 
 function start(config: ConfigPatch = {}, count = 3): GameState {
-  return engine.createGame({ players: players(count), seed: "turns", config: { firstPlayerMethod: "firstSeat", ...config } });
+  return engine.createGame({ players: players(count), seed: "turns", config: { firstPlayerMethod: "firstSeat", ...TEST_RULES, ...config } });
 }
 
 /** Legal actions other than playing and rolling heroes and attacking monsters, which heroes.test.ts and monsters.test.ts cover. */
@@ -175,7 +176,7 @@ describe("the hand limit", () => {
   it("goes up or down with modifyHandLimit passives", () => {
     const set = smallSet().map((d) => (d.type === "leader" ? { ...d, passive: { hook: "modifyHandLimit" as const, value: 2 } } : d));
     const bigHands = createRoomEngine(set);
-    let state = bigHands.createGame({ players: players(2), seed: "turns", config: { firstPlayerMethod: "firstSeat", handLimit: 5 } });
+    let state = bigHands.createGame({ players: players(2), seed: "turns", config: { firstPlayerMethod: "firstSeat", ...TEST_RULES, handLimit: 5 } });
     for (let i = 0; i < 3; i++) state = bigHands.applyAction(state, { type: "DRAW_CARD", player: "p1" }).state;
     // 8 cards against a limit of 7.
     expect(state.pendingDecision).toMatchObject({ prompt: "Discard down to your hand limit of 7 (1 of 1)" });
@@ -278,7 +279,7 @@ describe("start-of-turn and end-of-turn hooks", () => {
   }
 
   function begin(e: ReturnType<typeof createRoomEngine>, config: ConfigPatch = {}): GameState {
-    return e.createGame({ players: players(2), seed: "turns", config: { firstPlayerMethod: "firstSeat", ...config } });
+    return e.createGame({ players: players(2), seed: "turns", config: { firstPlayerMethod: "firstSeat", ...TEST_RULES, ...config } });
   }
 
   it("runs a start-of-turn passive for the player whose turn starts", () => {

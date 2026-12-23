@@ -390,6 +390,32 @@ describe("the class win", () => {
     expect(r.state.winner).toBe("p1");
   });
 
+  it("with winCheckTiming startOfTurn, wins only as the winner's own turn starts", () => {
+    const e = engineWith();
+    let state = play(e, oneAway(e, { winCheckTiming: "startOfTurn", freeRollOnHeroPlay: false }), { type: "PLAY_HERO", player: "p1", card: "hero_wizard#0" }).state;
+    expect(party(state, "p1")).toHaveLength(5);
+    for (const player of ["p1", "p2"]) {
+      state = act(e, state, { type: "END_TURN", player }).state;
+      expect(state.winner).toBeNull();
+    }
+    const r = act(e, state, { type: "END_TURN", player: "p3" });
+    expect(r.events.slice(-2)).toEqual([
+      { type: "TURN_STARTED", player: "p1", turnNumber: 4 },
+      { type: "GAME_WON", player: "p1", reason: "classes" },
+    ]);
+    expect(r.state).toMatchObject({ winner: "p1", phase: { kind: "gameOver" }, stack: [] });
+  });
+
+  it("with winCheckTiming startOfTurn, doesn't win a player who no longer meets it when their turn starts", () => {
+    const e = engineWith();
+    let state = play(e, oneAway(e, { winCheckTiming: "startOfTurn", freeRollOnHeroPlay: false }), { type: "PLAY_HERO", player: "p1", card: "hero_wizard#0" }).state;
+    for (const player of ["p1", "p2"]) state = act(e, state, { type: "END_TURN", player }).state;
+    party(state, "p1").pop(); // as if a hero was destroyed on p3's turn
+    const r = act(e, state, { type: "END_TURN", player: "p3" });
+    expect(r.state.winner).toBeNull();
+    expect(r.state.activePlayer).toBe("p1");
+  });
+
   it("with winCheckTiming endOfAction, waits for the action to finish resolving", () => {
     const e = engineWith();
     const played = play(e, oneAway(e, { winCheckTiming: "endOfAction" }), { type: "PLAY_HERO", player: "p1", card: "hero_wizard#0" });
