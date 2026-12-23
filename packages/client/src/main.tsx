@@ -8,6 +8,8 @@ import { storagePointerStore } from "./shell/pointer.js";
 import { deviceSettings } from "./shell/settings.js";
 import { webAudioPlayer } from "./shell/sound.js";
 import { realGame } from "./board/layer.js";
+import "@fontsource/bree-serif/latin-400.css";
+import "@fontsource-variable/source-sans-3/index.css";
 import "./styles.css";
 
 /** Set at build time (TECHNICAL_DESIGN.md §10.8). Only a dev server falls back to `wrangler dev`'s address. */

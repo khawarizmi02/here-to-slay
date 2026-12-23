@@ -1137,21 +1137,21 @@ Decisions: target the player closest to winning. When a Decision gives up its ow
 ### 12.1 Layout (desktop)
 
 ```
-┌────────────────────────────────────────────────────────────┐
-│  Opponent 1 (party + hand count)   Opponent 2   Opponent 3 │
-├────────────────────────────────────────────────────────────┤
-│                                                            │
-│   [Monster] [Monster] [Monster]     Deck(42)  Discard      │
-│                                                            │
-│   ── Prompt / response bar: "P2 may Challenge (6s)" ──     │
-├────────────────────────────────────────────────────────────┤
-│  Your Party: [Leader] [Hero+Item] [Hero] ...               │
-│  AP: ●●○   [Draw] [Attack] [Redraw] [End Turn]             │
-│  Your Hand: [card][card][card][card][card]                 │
-├────────────────────────────────────────────────────────────┤
-│  Game log (collapsible)                                    │
-└────────────────────────────────────────────────────────────┘
+┌─────┬──────────────────────────────────────────────────────┐
+│ His-│  Opponent 1 (party + hand count)   Opponent 2   ...  │
+│ tory├──────────────────────────────────────────────────────┤
+│     │  Decks  [Monster] [Monster] [Monster]  Discard │     │
+│ [▣] │                                     Spotlight + dice │
+│ [▣] ├──────────────────────────────────────────────────────┤
+│ ─3─ │  Turn 3: your turn    table talk / response bar      │
+│ [▣] ├──────────────────────────────────────────────────────┤
+│ [▣] │  Your Party: [Leader] [Hero+Item] [Hero] ...  ◆◆◇    │
+│     │                                               [Draw] │
+│ Log │  Your Hand: [card][card][card][card]      [End Turn] │
+└─────┴──────────────────────────────────────────────────────┘
 ```
+
+The table fits a desktop window: cards are sized by its height, and Decisions and response options open over the table, so nothing moves under the player. The History shows a tile for each thing that happened, newest first; pointing at one, focusing it or tapping it opens its card and log lines. The whole log in words opens from under it. Below 700 px wide the History lies along the top and the page scrolls.
 
 ### 12.2 Principles
 - **The UI only renders `PlayerView` and sends `Action`s through a `GameConnection`** (Section 10.3). It contains no game rules and doesn't know whether its connection is local or remote.
@@ -1173,18 +1173,21 @@ Decisions: target the player closest to winning. When a Decision gives up its ow
  └ <GameScreen>
     ├ <OpponentArea/> ×N
     ├ <CenterArea>  <MonsterRow/> <DeckPile/> <DiscardPile/> <DiceTray/>
-    ├ <Spotlight/>            the latest play or roll's card, face-up and zoomable, and whose it is
+    ├ <HistoryRail/>          the History, with <GameLog/> under it
+    ├ <Spotlight/>            the latest play or roll's card, face-up and zoomable, whose it is, and the dice as they landed
     ├ <ResponseBar/>          challenge/modifier window + countdown
     ├ <DecisionModal/>        renders pendingDecision
     ├ <PlayerArea>  <Party/> <ActionBar/> <Hand/>
-    ├ <CardView/>             single card; zoom on hover/long-press
-    ├ <GameLog/>
+    ├ <CardView/>             single card; zoom on hover/long-press; glows when usable; flies between zones
     └ <GameOverScreen/>
 ```
 
 "Play on this device" never contacts the relay. The choice comes first because a Room's code is fixed when it is built, and the relay only knows codes it issued.
 
 ### 12.4 Card rendering
+
+Cards react to the event playing (`fx.ts`), lean and catch the light under the pointer, and fly between hand, party and discard pile. All of it stops with "Skip animations" or the system's reduced-motion setting.
+
 Render cards with HTML/CSS (title, class icon, roll number, text) so placeholder data looks reasonable before any art exists. Art, if added, is an optional image: a card whose `art` field names a file in the gitignored `packages/cards/local/art/` shows that image in place of its HTML card, in every card view and in the zoom, with its controls below the image so they cover nothing printed on it (the name and text stay for screen readers), and a card with no `art` or a missing file is drawn with HTML alone (issue #86).
 
 ---

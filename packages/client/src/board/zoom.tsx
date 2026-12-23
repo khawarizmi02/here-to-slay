@@ -2,6 +2,7 @@ import type { CardView as Card } from "@here-to-slay/engine";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type SyntheticEvent } from "react";
 import { CardArt } from "./art.js";
 import { cardFacts, useCards } from "./cards.js";
+import { cardTone } from "./icons.js";
 
 /** How long a finger rests on a card before it zooms. */
 const LONG_PRESS_MS = 500;
@@ -15,6 +16,9 @@ interface Zoomed {
   /** The card on the board it was zoomed from: the zoom closes once it is gone. */
   anchor: HTMLElement;
 }
+
+/** An element's props, without those `motion` elements type their own way. */
+type ZoomableProps = Omit<HTMLAttributes<HTMLElement>, "onAnimationStart" | "onDrag" | "onDragStart" | "onDragEnd" | "style"> & { "data-zoomable": true };
 
 interface ZoomControls {
   open(card: Card, anchor: HTMLElement): void;
@@ -78,7 +82,7 @@ export function ZoomProvider({ children }: { children: ReactNode }) {
   return (
     <ZoomContext.Provider value={controls}>
       {children}
-      {zoomed && <CardZoom card={zoomed.card} />}
+      {zoomed && <CardZoom key={zoomed.card.id} card={zoomed.card} beside={zoomed.anchor} />}
     </ZoomContext.Provider>
   );
 }
@@ -94,7 +98,7 @@ function forThisCard(e: SyntheticEvent<HTMLElement>): boolean {
  * control's inside it) and long press. The innermost card wins, so an item
  * on a hero zooms on its own.
  */
-export function useZoomable(card: Card): HTMLAttributes<HTMLElement> & { "data-zoomable": true } {
+export function useZoomable(card: Card): ZoomableProps {
   const zoom = useContext(ZoomContext);
   const cards = useCards();
   const pendingPress = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
@@ -165,12 +169,29 @@ export function useZoomable(card: Card): HTMLAttributes<HTMLElement> & { "data-z
   };
 }
 
+const ZOOM_GAP_PX = 14;
+/** How far from the screen's edges a zoomed card stays. */
+const ZOOM_MARGIN_PX = 12;
+
+/** Where a zoomed card goes: next to the card it is of, so both show, or in the middle when neither side has room (null). */
+function zoomPlace(anchor: DOMRect, tall: boolean): { left: number; top: number; width: number } | null {
+  const ratio = tall ? 12 / 7 : 88 / 63;
+  const width = Math.min(tall ? 340 : 310, (window.innerHeight - 2 * ZOOM_MARGIN_PX) / ratio);
+  const right = anchor.right + ZOOM_GAP_PX;
+  const left = anchor.left - ZOOM_GAP_PX - width;
+  if (right + width > window.innerWidth - ZOOM_MARGIN_PX && left < ZOOM_MARGIN_PX) return null;
+  const height = width * ratio;
+  const top = Math.max(ZOOM_MARGIN_PX, Math.min(anchor.top + anchor.height / 2 - height / 2, window.innerHeight - ZOOM_MARGIN_PX - height));
+  return { left: right + width > window.innerWidth - ZOOM_MARGIN_PX ? left : right, top, width };
+}
+
 /** The large view of a card: everything printed on it. */
-function CardZoom({ card }: { card: Card }) {
+function CardZoom({ card, beside }: { card: Card; beside: HTMLElement }) {
   const cards = useCards();
   const def = cards.def(card);
+  const [place] = useState(() => zoomPlace(beside.getBoundingClientRect(), def?.type === "leader" || def?.type === "monster"));
   return (
-    <div role="dialog" aria-label="Zoomed card" className={`card-zoom card card-${def?.type ?? "unknown"}`}>
+    <div role="dialog" aria-label="Zoomed card" className={`card-zoom card card-${def?.type ?? "unknown"}${place ? " placed" : ""}`} data-tone={cardTone(def)} style={place ?? undefined}>
       <h2 className="card-name">{cards.name(card)}</h2>
       {def && (
         <dl>
@@ -184,6 +205,7 @@ function CardZoom({ card }: { card: Card }) {
       )}
       {def?.text && <p className="card-text">{def.text}</p>}
       <CardArt card={card} />
+      <span className="card-light" aria-hidden="true" />
     </div>
   );
 }

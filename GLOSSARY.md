@@ -24,6 +24,10 @@ _Avoid_: Bot delay, response timer (the countdown a Seat with a usable card sees
 The card the latest play or roll is about, shown face-up to every player with who it belongs to, until the next play or roll replaces it. For a card played from a hand (Hero, Item, Magic, Modifier, Challenge) it is that card; for an attack it is the monster; for a hero's ability roll it is that hero.
 _Avoid_: Now playing (the brief line shown while an event animates), card in limbo (a card waiting in its Challenge Window), played card
 
+**History**:
+The tiles down the side of the table, newest first: one for each play, roll, attack, draw, discard or pull, with everything that came of it, such as a Challenge or an effect. Each Seat's History shows only what that Seat may see.
+_Avoid_: Game log (every event in words, one line each), action log (what the Room records to replay a game)
+
 ## Multiplayer
 
 **Room**:
