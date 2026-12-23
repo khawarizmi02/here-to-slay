@@ -282,6 +282,17 @@ describe("a Challenge roll and passives", () => {
     expect(r.events.find((ev) => ev.type === "DICE_ROLLED" && ev.rollKind === "challenge" && ev.side === "defender")).toMatchObject({ bonus: 0, total: 6 });
   });
 
+  it("a bonus for one side of a Challenge counts only when the player rolls as that side", () => {
+    const e = createEngineWithLeaders({ hook: "modifyRollTotal", value: 2, condition: { rollKind: "challenge", side: "challenger" } });
+    const played = act(e, give(give(table(e), "p1", "hero_bard#0"), "p3", "challenge#0"), HERO).state;
+    const r = actPassing(e, dice(played, 3, 3, 3, 3), { type: "PLAY_CHALLENGE", player: "p3", card: "challenge#0" });
+    const rolls = r.events.filter((ev) => ev.type === "DICE_ROLLED" && ev.rollKind === "challenge");
+    expect(rolls).toMatchObject([
+      { side: "challenger", bonus: 2, total: 8 },
+      { side: "defender", bonus: 0, total: 6 },
+    ]);
+  });
+
   it("onChallenged passives see which card play was Challenged", () => {
     const e = createEngineWithLeaders({ hook: "onChallenged", condition: { action: "PLAY_MAGIC" }, effect: { op: "draw", who: "self", amount: 1 } });
     const hero = act(e, give(give(table(e), "p1", "hero_bard#0"), "p3", "challenge#0"), HERO).state;

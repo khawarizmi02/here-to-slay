@@ -1,4 +1,4 @@
-import type { CardDef, CardDefId, CostedAction, Effect, HeroClass, RollKind } from "@here-to-slay/cards";
+import type { CardDef, CardDefId, ChallengeSide, CostedAction, Effect, HeroClass, RollKind } from "@here-to-slay/cards";
 import type { Action, CardInstanceId, PlayerId } from "@here-to-slay/protocol";
 import type { RuleConfig } from "./config.js";
 import type { RngState } from "./rng.js";
@@ -95,6 +95,8 @@ export interface PendingDecision {
 export interface HookContext {
   action?: CostedAction;
   rollKind?: RollKind;
+  /** On a Challenge roll: the side rolling. */
+  side?: ChallengeSide;
   heroClass?: HeroClass;
   /** The hero a roll is for. An item's passive applies only to its own hero's rolls. */
   hero?: CardInstanceId;

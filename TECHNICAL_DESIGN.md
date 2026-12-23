@@ -457,7 +457,7 @@ export type HookPoint =
 
 export interface PassiveAbility {
   hook: HookPoint;
-  condition?: Condition;     // e.g. { rollKind: "heroEffect", heroClass: "wizard" }
+  condition?: Condition;     // e.g. { rollKind: "heroEffect", heroClass: "wizard" }, or { rollKind: "challenge", side: "challenger" }
   effect?: Effect;           // for trigger hooks
   value?: number;            // for "modify*" hooks
   handler?: string;          // custom handler name
@@ -476,7 +476,7 @@ The engine calls `runHooks(state, hookPoint, context)` at each hook point and ga
 
 | Hook | Context |
 |---|---|
-| `beforeRoll`, `afterRoll` | `rollKind`; for a hero roll `heroClass` and `hero`; `afterRoll` on a hero roll adds `succeeded` |
+| `beforeRoll`, `afterRoll` | `rollKind`; for a hero roll `heroClass` and `hero`; for a Challenge roll `side`, `"challenger"` or `"defender"`; `afterRoll` on a hero roll adds `succeeded` |
 | `onCardPlayed` | `action` |
 | `onChallenged` | `action`, and `by`: the challenger |
 | `onHeroEnterParty` | `heroClass` |
@@ -1185,7 +1185,7 @@ Decisions: target the player closest to winning. When a Decision gives up its ow
 "Play on this device" never contacts the relay. The choice comes first because a Room's code is fixed when it is built, and the relay only knows codes it issued.
 
 ### 12.4 Card rendering
-Render cards with HTML/CSS (title, class icon, roll number, text) so placeholder data looks reasonable before any art exists. Art, if added, is an optional image layer on top: a card whose `art` field names a file in the gitignored `packages/cards/local/art/` shows that image over its HTML card, in every card view and in the zoom, and a card with no `art` or a missing file is drawn with HTML alone (issue #86).
+Render cards with HTML/CSS (title, class icon, roll number, text) so placeholder data looks reasonable before any art exists. Art, if added, is an optional image: a card whose `art` field names a file in the gitignored `packages/cards/local/art/` shows that image in place of its HTML card, in every card view and in the zoom, with its controls below the image so they cover nothing printed on it (the name and text stay for screen readers), and a card with no `art` or a missing file is drawn with HTML alone (issue #86).
 
 ---
 

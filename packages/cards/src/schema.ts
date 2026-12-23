@@ -179,6 +179,11 @@ export const ROLL_KINDS = ["heroEffect", "monsterAttack", "challenge"] as const;
 export const RollKindSchema = z.enum(ROLL_KINDS);
 export type RollKind = z.infer<typeof RollKindSchema>;
 
+/** The two sides of a Challenge (§3.7): who played the Challenge card, and whose card it is on. */
+export const CHALLENGE_SIDES = ["challenger", "defender"] as const;
+export const ChallengeSideSchema = z.enum(CHALLENGE_SIDES);
+export type ChallengeSide = z.infer<typeof ChallengeSideSchema>;
+
 /** The turn actions that cost AP (§3.5), for `modifyActionCost`. */
 export const COSTED_ACTIONS = [
   "DRAW_CARD",
@@ -196,6 +201,8 @@ export type CostedAction = z.infer<typeof CostedActionSchema>;
 /** Narrows when a passive applies. Every field given must match. */
 export const ConditionSchema = z.strictObject({
   rollKind: RollKindSchema.exactOptional(),
+  /** On a Challenge roll: only that side's. Never matches any other roll. */
+  side: ChallengeSideSchema.exactOptional(),
   heroClass: HeroClassSchema.exactOptional(),
   action: CostedActionSchema.exactOptional(),
 });

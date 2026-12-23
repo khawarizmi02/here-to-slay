@@ -44,11 +44,20 @@ async function untilAlicesTurn(page: Page): Promise<void> {
   await expect(enabledMove(page)).toBeVisible();
 }
 
-/** Reloads, and checks the board comes back exactly as it was. */
+/** The board's text, without what it reads from past events, which a refresh forgets: the Spotlight, a hand the player was shown and the game log. */
+const boardText = (page: Page) =>
+  page.locator("main.board").evaluate((board) => {
+    const copy = board.cloneNode(true) as HTMLElement;
+    for (const past of copy.querySelectorAll(".spotlight, .seen-hand, .game-log")) past.remove();
+    return copy.textContent;
+  });
+
+/** Reloads, and checks the board comes back as it was. */
 async function refreshAndCompare(page: Page): Promise<void> {
-  const before = await page.locator("main.board").innerText();
+  const before = await boardText(page);
   await page.reload();
-  await expect(page.locator("main.board")).toHaveText(before, { useInnerText: true });
+  await expect(page.locator("main.board")).toBeVisible();
+  await expect.poll(() => boardText(page)).toBe(before);
 }
 
 test("a refresh in the lobby lands back in an empty lobby under the same Room Code", async ({ page }) => {

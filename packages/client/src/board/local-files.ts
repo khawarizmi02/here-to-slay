@@ -1,9 +1,10 @@
 /**
  * The private local files in `packages/cards/local/` (gitignored), found at
- * build time: none in a fresh clone. The unit tests (Vite's `test` mode)
- * never see them, so they pass with or without a local set.
+ * build time: none in a fresh clone. The unit tests and the end-to-end runs
+ * (Vite's `test` and `e2e` modes) never see them, so they pass with or
+ * without a local set, and a seeded end-to-end game is the same everywhere.
  */
-const testMode = import.meta.env.MODE === "test";
+const testMode = import.meta.env.MODE === "test" || import.meta.env.MODE === "e2e";
 
 /** The local card set's JSON files, parsed, by path. */
 export const LOCAL_CARD_FILES: Readonly<Record<string, unknown>> = testMode

@@ -3,8 +3,8 @@ import { useState } from "react";
 import { useCards } from "./cards.js";
 
 /**
- * A card's art, as an image layer over its HTML card (§12.4): nothing when
- * the card has none, or when its image fails to load. The HTML card under it
+ * A card's art, an image shown in place of its HTML card (§12.4): nothing
+ * when the card has none, or when its image fails to load. The HTML card
  * keeps the name and text for screen readers, so the image itself is
  * decorative.
  */

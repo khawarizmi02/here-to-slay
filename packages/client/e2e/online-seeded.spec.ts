@@ -5,12 +5,12 @@ import { gameOver, hand, hostingNotice, respond, skipAnimations, takeOneAction, 
 const SEED = "slay-e2e";
 /** Who wins the game `SEED` deals under the policy below, and the monsters each player slew. */
 const WINNER = "Carol";
-const FINAL_SCORES = [/^Alice\s+0 monsters\s+0 heroes/, /^Bob\s+1 monster\s+2 heroes/, /^Carol\s+2 monsters\s+1 hero/];
+const FINAL_SCORES = [/^Alice\s+0 monsters\s+4 heroes/, /^Bob\s+1 monster\s+7 heroes/, /^Carol\s+2 monsters\s+4 heroes/];
 const FRIEND_REFRESH_TURN = 3;
 const HOST_REFRESH_TURN = 4;
 
 const waitingForResponses = (page: Page) => page.getByRole("status").filter({ hasText: "Waiting for responses…" });
-const turnLine = (page: Page) => page.locator("main.board > p").first();
+const turnLine = (page: Page) => page.locator("main.board .turn-line > p");
 const canDraw = (page: Page) => page.getByRole("button", { name: "Draw a card" }).and(page.locator(":enabled"));
 
 /** The turn on `page`'s board, or null once the board is gone. */
