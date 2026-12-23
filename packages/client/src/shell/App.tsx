@@ -1,4 +1,6 @@
+import { MotionConfig } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
+import { useStore } from "zustand";
 import { connectDevice, type Device } from "./device.js";
 import type { Replay } from "@here-to-slay/room";
 import { RoomClosedError, type GameLayer, type LaunchedRoom, type Launcher, type ReplayFile } from "./game.js";
@@ -16,6 +18,16 @@ type Screen =
   | { kind: "device"; device: Device }
   | { kind: "replay"; replay: Replay };
 
+interface AppProps {
+  launcher: Launcher;
+  pointers: PointerStore;
+  game: GameLayer;
+  settings: DeviceSettings;
+  sounds: SoundPlayer;
+  /** Has the player's device save a file, such as the replay the Host downloads at game over. */
+  saveFile: (file: ReplayFile) => void;
+}
+
 const ROOM_CLOSED = "That Room has closed.";
 
 /**
@@ -24,22 +36,28 @@ const ROOM_CLOSED = "That Room has closed.";
  * lands, pointing nowhere, when its Room closes. An online Room it can't
  * reach stays pointed at, until a new Room replaces it.
  */
-export function App({
+export function App(props: AppProps) {
+  const still = useStore(props.settings.store, (s) => s.skipAnimations);
+  // The stylesheet reads it too: a player who skips animations sees no card move by itself.
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-still", still);
+  }, [still]);
+  return (
+    <MotionConfig reducedMotion={still ? "always" : "user"}>
+      <Screens {...props} />
+    </MotionConfig>
+  );
+}
+
+function Screens({
   launcher,
   pointers,
   game,
   settings,
   sounds,
   saveFile,
-}: {
-  launcher: Launcher;
-  pointers: PointerStore;
-  game: GameLayer;
-  settings: DeviceSettings;
-  sounds: SoundPlayer;
-  /** Has the player's device save a file, such as the replay the Host downloads at game over. */
-  saveFile: (file: ReplayFile) => void;
-}) {
+}: AppProps) {
+
   const [screen, setScreen] = useState<Screen>(() => {
     const pointer = pointers.load();
     return pointer ? { kind: "resuming", pointer } : { kind: "home" };

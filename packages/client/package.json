@@ -9,6 +9,8 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/source-sans-3": "^5.3.2",
+    "@fontsource/bree-serif": "^5.3.1",
     "@here-to-slay/cards": "workspace:*",
     "@here-to-slay/engine": "workspace:*",
     "@here-to-slay/protocol": "workspace:*",

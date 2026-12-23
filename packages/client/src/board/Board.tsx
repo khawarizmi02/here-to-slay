@@ -1,12 +1,17 @@
 import { rollOutcomes, withModifier, type Action, type BlockedAction, type CardView as Card, type GameEvent, type PendingDecision, type PlayerView, type RollOutcome, type WindowRoll } from "@here-to-slay/engine";
 import { motion } from "framer-motion";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Countdown } from "../shell/Countdown.js";
 import type { GameProps } from "../shell/game.js";
-import { CardArt } from "./art.js";
-import { CardsContext, DEVICE_CARDS, cardSubtitle, useCards, type CardLookup } from "./cards.js";
+import { CardFace } from "./CardFace.js";
+import { CardsContext, DEVICE_CARDS, useCards, type CardLookup } from "./cards.js";
+import { DiceOnTable } from "./dice.js";
+import { eventFx, FxContext, useFx } from "./fx.js";
+import { HistoryRail } from "./HistoryRail.js";
+import { CardThumb, Icon } from "./icons.js";
 import { logLine, nameIn, whoIn } from "./log.js";
 import { RulesReference } from "./rules.js";
+import { seatColour } from "./seats.js";
 import { spotlight } from "./spotlight.js";
 import { ZoomProvider, useZoomable } from "./zoom.js";
 
@@ -61,6 +66,7 @@ function Table({ view: payload, log, playing, responseOptions, deadline, act, on
   const notYourTurn = !playing && turnIdle && !myTurn && view.me !== "spectator";
 
   const [rulesOpen, setRulesOpen] = useState(false);
+  const fx = useMemo(() => eventFx(playing as unknown as GameEvent | null), [playing]);
   const winner = view.winner;
   useEffect(() => {
     if (winner !== null) onGameOver();
@@ -73,93 +79,110 @@ function Table({ view: payload, log, playing, responseOptions, deadline, act, on
 
   return (
     <ZoomProvider>
-      <main className="board">
-        <div className="turn-line">
-          <p>
-            Turn {view.turnNumber}: {myTurn ? "your turn" : `${nameIn(view, view.activePlayer)}'s turn`}
-          </p>
-          <button type="button" onClick={() => setRulesOpen(true)}>
-            Rules
-          </button>
-        </div>
-        {/* Over the board, which stays as it is: its timers keep running and nothing is sent. */}
-        {rulesOpen && <RulesReference config={view.config} onClose={() => setRulesOpen(false)} />}
+      <FxContext.Provider value={fx}>
+        <main className={`board${myTurn ? " my-turn" : ""}`}>
+          <HistoryRail view={view} events={events}>
+            <GameLog view={view} events={events} />
+          </HistoryRail>
 
-        <section aria-label="Opponents" className="opponents">
-          {opponents.map((p) => (
-            <OpponentArea key={p.id} player={p} active={p.id === view.activePlayer} />
-          ))}
-        </section>
+          <section aria-label="Opponents" className={`opponents${opponents.length > 3 ? " many" : ""}`} style={{ "--n": Math.max(1, opponents.length) }}>
+            {opponents.map((p) => (
+              <OpponentArea key={p.id} view={view} player={p} active={p.id === view.activePlayer} />
+            ))}
+          </section>
 
-        <section aria-label="Centre" className="centre">
-          <MonsterRow view={view} control={control} act={act} />
-          <div className="piles">
+          <section aria-label="Centre" className="centre">
             <DeckPile view={view} />
+            <MonsterRow view={view} control={control} act={act} />
             <DiscardPile view={view} />
-            <DiceTray view={view} />
+            <div className="stage">
+              <SpotlightArea view={view} events={events} />
+              <DiceTray view={view} />
+            </div>
+          </section>
+
+          {/* Everything the table says or asks, in one place between the monsters and the player. */}
+          <div className="table-talk">
+            <div className="turn-line">
+              <p>
+                Turn {view.turnNumber}: {myTurn ? "your turn" : `${nameIn(view, view.activePlayer)}'s turn`}
+              </p>
+              <button type="button" onClick={() => setRulesOpen(true)}>
+                Rules
+              </button>
+            </div>
+            <div className="talk">
+              {playing && (
+                <section aria-label="Now playing" className="now-playing">
+                  {/* Keyed by the event's place in the log, so each one plays its own highlight. */}
+                  <motion.p key={events.length} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.15 }}>
+                    {logLine(playing as unknown as GameEvent, view, cards) ?? " "}
+                  </motion.p>
+                </section>
+              )}
+
+              <ResponseBar view={view} responseOptions={responseOptions} deadline={deadline} act={act} />
+
+              {view.pendingDecision && "options" in view.pendingDecision ? (
+                <DecisionModal view={view} decision={view.pendingDecision} legal={legal} deadline={deadline} act={act} />
+              ) : (
+                view.pendingDecision && <p>Waiting for {nameIn(view, view.pendingDecision.player)} to choose…</p>
+              )}
+
+              <SeenHand view={view} events={events} />
+            </div>
           </div>
-        </section>
 
-        <SpotlightArea view={view} events={events} />
+          {me && (
+            <section aria-label="Your area" className="player-area" style={{ "--seat": seatColour(view, me.id) }}>
+              <Party player={me} control={control} act={act} />
+              <ActionBar view={view} control={control} act={act} notYourTurn={notYourTurn} />
+              <Hand view={view} control={control} act={act} />
+            </section>
+          )}
 
-        <SeenHand view={view} events={events} />
-
-        {playing && (
-          <section aria-label="Now playing" className="now-playing">
-            {/* Keyed by the event's place in the log, so each one plays its own highlight. */}
-            <motion.p key={events.length} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.15 }}>
-              {logLine(playing as unknown as GameEvent, view, cards) ?? " "}
-            </motion.p>
-          </section>
-        )}
-
-        <ResponseBar view={view} responseOptions={responseOptions} deadline={deadline} act={act} />
-
-        {view.pendingDecision && "options" in view.pendingDecision ? (
-          <DecisionModal view={view} decision={view.pendingDecision} legal={legal} deadline={deadline} act={act} />
-        ) : (
-          view.pendingDecision && <p>Waiting for {nameIn(view, view.pendingDecision.player)} to choose…</p>
-        )}
-
-        {me && (
-          <section aria-label="Your area" className="player-area">
-            <Party player={me} control={control} act={act} />
-            <ActionBar view={view} control={control} act={act} notYourTurn={notYourTurn} />
-            <Hand view={view} control={control} act={act} />
-          </section>
-        )}
-
-        <GameLog view={view} events={events} />
-      </main>
+          {/* Over the board, which stays as it is: its timers keep running and nothing is sent. */}
+          {rulesOpen && <RulesReference config={view.config} onClose={() => setRulesOpen(false)} />}
+        </main>
+      </FxContext.Provider>
     </ZoomProvider>
   );
 }
 
 type ControlFn = (type: Action["type"], subject?: string) => Control;
 
-/** A single card, drawn with HTML and CSS (§12.4). Hover, focus or a long press zooms it to be read. */
-export function CardView({ card, children, className }: { card: Card; children?: ReactNode; className?: string }) {
-  const cards = useCards();
-  const def = cards.def(card);
+/**
+ * A single card (§12.4). Hover, focus or a long press zooms it to be read.
+ * It glows when `usable`, and reacts while an event about it plays. A card
+ * that `moves` flies from where it was on the table to where it is now; only
+ * one drawing of a card at a time may.
+ */
+export function CardView({ card, children, className, usable = false, moves = false }: { card: Card; children?: ReactNode; className?: string; usable?: boolean; moves?: boolean }) {
+  const def = useCards().def(card);
   const zoomable = useZoomable(card);
+  const fx = useFx(card.id);
+  const classes = ["card", `card-${def?.type ?? "unknown"}`, className, usable && "usable", fx && `fx-${fx}`].filter(Boolean).join(" ");
   return (
-    <div {...zoomable} className={`card card-${def?.type ?? "unknown"}${className ? ` ${className}` : ""}`} data-card={card.id}>
-      <strong className="card-name">{cards.name(card)}</strong>
-      {def && <span className="card-subtitle">{cardSubtitle(def)}</span>}
-      {def?.text && <span className="card-text">{def.text}</span>}
-      <CardArt card={card} />
+    <motion.div
+      {...zoomable}
+      {...(moves ? { layoutId: card.id, transition: { type: "spring", stiffness: 700, damping: 48 } } : {})}
+      className={classes}
+      data-card={card.id}
+    >
+      <CardFace card={card} />
       {children}
-    </div>
+    </motion.div>
   );
 }
 
-/** A card shown by name alone, as an equipped item or a slain monster: it zooms like a whole card. */
+/** A card in miniature with its name, as an equipped item or a slain monster: it zooms like a whole card. */
 function CardChip({ card }: { card: Card }) {
   const cards = useCards();
   const zoomable = useZoomable(card);
   return (
     <span {...zoomable} className="card-chip" data-card={card.id}>
-      {cards.name(card)}
+      <CardThumb card={card} />
+      <span className="chip-name">{cards.name(card)}</span>
     </span>
   );
 }
@@ -168,15 +191,12 @@ function CardChip({ card }: { card: Card }) {
 function SlainPile({ monsters }: { monsters: Card[] }) {
   if (monsters.length === 0) return null;
   return (
-    <p className="slain">
-      Slain:{" "}
-      {monsters.map((m, i) => (
-        <span key={m.id}>
-          {i > 0 && ", "}
-          <CardChip card={m} />
-        </span>
+    <div className="slain">
+      <span className="slain-title">Slain</span>
+      {monsters.map((m) => (
+        <CardChip key={m.id} card={m} />
       ))}
-    </p>
+    </div>
   );
 }
 
@@ -197,27 +217,36 @@ function ControlButton({ label, control, onPick, children }: { label: string; co
   );
 }
 
-function OpponentArea({ player, active }: { player: Player; active: boolean }) {
+function OpponentArea({ view, player, active }: { view: PlayerView; player: Player; active: boolean }) {
   return (
-    <article aria-label={player.name} className={`opponent${active ? " active" : ""}`}>
-      <h3>
-        {player.name}
-        {player.isBot && " (bot)"}
-      </h3>
-      <p>
-        {player.handCount} {player.handCount === 1 ? "card" : "cards"} in hand · {player.slainMonsters.length} slain
-      </p>
+    <article aria-label={player.name} className={`opponent${active ? " active" : ""}`} style={{ "--seat": seatColour(view, player.id) }}>
+      <header>
+        <h3>
+          {player.name}
+          {player.isBot && " (bot)"}
+        </h3>
+        {/* The backs of the cards they hold: how many, and nothing more. */}
+        <span className="held" aria-hidden="true">
+          {Array.from({ length: Math.min(player.handCount, 10) }, (_, i) => (
+            <i key={i} />
+          ))}
+        </span>
+        <p>
+          {player.handCount} {player.handCount === 1 ? "card" : "cards"} in hand · {player.slainMonsters.length} slain
+        </p>
+      </header>
       <div className="party">
-        {player.leader && <CardView card={player.leader} className="leader" />}
+        {player.leader && <CardView card={player.leader} className="leader" moves />}
         {player.party.map((h) => (
-          <CardView key={h.hero.id} card={h.hero}>
+          <CardView key={h.hero.id} card={h.hero} moves>
             {h.item && (
               <span className="equipped">
-                + <CardChip card={h.item} />
+                <CardChip card={h.item} />
               </span>
             )}
           </CardView>
         ))}
+        <SlainPile monsters={player.slainMonsters} />
       </div>
     </article>
   );
@@ -228,7 +257,7 @@ function MonsterRow({ view, control, act }: { view: PlayerView; control: Control
   return (
     <section aria-label="Monsters" className="monsters">
       {view.activeMonsters.map((m) => (
-        <CardView key={m.id} card={m}>
+        <CardView key={m.id} card={m} usable={control("ATTACK_MONSTER", m.id).actions.length > 0} moves>
           <ControlButton label={`Attack ${cards.name(m)}`} control={control("ATTACK_MONSTER", m.id)} onPick={([a]) => act(a!)}>
             Attack
           </ControlButton>
@@ -249,6 +278,7 @@ function SpotlightArea({ view, events }: { view: PlayerView; events: GameEvent[]
       </p>
       {/* Keyed by the card, so a zoom on the one before closes when the next replaces it. */}
       <CardView key={shown.card.id} card={shown.card} />
+      <DiceOnTable view={view} events={events} />
     </section>
   );
 }
@@ -289,11 +319,25 @@ function SeenHand({ view, events }: { view: PlayerView; events: GameEvent[] }) {
   );
 }
 
+function CardBack({ icon }: { icon: "leader" | "monster" }) {
+  return (
+    <span className="card-back" aria-hidden="true">
+      <Icon name={icon} />
+    </span>
+  );
+}
+
 function DeckPile({ view }: { view: PlayerView }) {
   return (
-    <div className="pile deck" aria-label="Decks">
-      <span>Deck ({view.mainDeckCount})</span>
-      <span>Monster deck ({view.monsterDeckCount})</span>
+    <div className="decks" aria-label="Decks">
+      <div className="pile deck">
+        <CardBack icon="leader" />
+        <span>Deck ({view.mainDeckCount})</span>
+      </div>
+      <div className="pile deck monster-deck">
+        <CardBack icon="monster" />
+        <span>Monster deck ({view.monsterDeckCount})</span>
+      </div>
     </div>
   );
 }
@@ -303,7 +347,7 @@ function DiscardPile({ view }: { view: PlayerView }) {
   const top = view.discardPile.at(-1);
   return (
     <section aria-label="Discard" className="pile discard">
-      {top && <CardView card={top} />}
+      {top ? <CardView key={top.id} card={top} moves /> : <span className="empty-pile" aria-hidden="true" />}
       <details>
         <summary>Discard pile ({view.discardPile.length})</summary>
         {top ? (
@@ -368,7 +412,8 @@ function ResponseBar({
       {responseOptions && (
         <section aria-label="Respond" className="response-bar">
           {responseOptions.map((action) => (
-            <button key={JSON.stringify(action)} type="button" onClick={() => act(action)}>
+            <button key={JSON.stringify(action)} type="button" className={action.type === "PASS" ? "pass" : "option"} onClick={() => act(action)}>
+              {"card" in action && handCard(action.card) && <CardThumb card={handCard(action.card)!} />}
               {responseLabel(action, view, handCard, cards)}
             </button>
           ))}
@@ -455,7 +500,8 @@ function DecisionModal({
       {decision.options.map((option) => {
         const answer = legal.find((a) => a.type === "RESOLVE_DECISION" && a.answer.selected[0] === option.id);
         return (
-          <button key={option.id} type="button" disabled={!answer} onClick={() => answer && act(answer)}>
+          <button key={option.id} type="button" className="option" disabled={!answer} onClick={() => answer && act(answer)}>
+            {option.def && <CardThumb card={{ id: option.id, def: option.def }} />}
             {optionLabel(view, option, cards)}
           </button>
         );
@@ -479,14 +525,14 @@ function Party({ player, control, act }: { player: Player; control: ControlFn; a
   const cards = useCards();
   return (
     <section aria-label="Your party" className="party">
-      {player.leader && <CardView card={player.leader} className="leader" />}
+      {player.leader && <CardView card={player.leader} className="leader" moves />}
       {player.party.map((h) => (
-        <CardView key={h.hero.id} card={h.hero} {...(h.rolledThisTurn ? { className: "rolled" } : {})}>
+        <CardView key={h.hero.id} card={h.hero} usable={control("ROLL_HERO_EFFECT", h.hero.id).actions.length > 0} moves {...(h.rolledThisTurn ? { className: "rolled" } : {})}>
           {h.item && (
-              <span className="equipped">
-                + <CardChip card={h.item} />
-              </span>
-            )}
+            <span className="equipped">
+              <CardChip card={h.item} />
+            </span>
+          )}
           <ControlButton label={`Roll for ${cards.name(h.hero)}`} control={control("ROLL_HERO_EFFECT", h.hero.id)} onPick={([a]) => act(a!)}>
             Roll
           </ControlButton>
@@ -508,8 +554,10 @@ function ActionBar({ view, control: given, act, notYourTurn }: { view: PlayerVie
   const maxAp = Math.max(view.actionPoints, 3);
   return (
     <section aria-label="Actions" className="action-bar">
-      <span className="ap" aria-label={`${myTurn ? view.actionPoints : 0} action points`}>
-        AP {Array.from({ length: maxAp }, (_, i) => (myTurn && i < view.actionPoints ? "●" : "○")).join("")}
+      <span className="ap" role="img" aria-label={`${myTurn ? view.actionPoints : 0} action points`}>
+        {Array.from({ length: maxAp }, (_, i) => (
+          <i key={i} className={myTurn && i < view.actionPoints ? "full" : ""} />
+        ))}
       </span>
       <ControlButton label="Draw a card" control={control("DRAW_CARD")} onPick={pick} />
       <ControlButton label="Discard and redraw" control={control("DISCARD_AND_REDRAW")} onPick={pick} />
@@ -553,9 +601,9 @@ function Hand({ view, control, act }: { view: PlayerView; control: ControlFn; ac
   const targets = choosing ? playsFor({ id: choosing, def: view.hand.find((c) => c.id === choosing)?.def ?? "" }).actions : [];
   return (
     <>
-      <section aria-label="Your hand" className="hand">
+      <section aria-label="Your hand" className="hand" style={{ "--n": Math.max(2, view.hand.length) }}>
         {view.hand.map((card) => (
-          <CardView key={card.id} card={card}>
+          <CardView key={card.id} card={card} usable={playsFor(card).actions.length > 0} moves>
             <ControlButton
               label={cards.name(card)}
               control={playsFor(card)}
@@ -580,11 +628,13 @@ function Hand({ view, control, act }: { view: PlayerView; control: ControlFn; ac
               <button
                 key={hero}
                 type="button"
+                className="option"
                 onClick={() => {
                   setChoosing(null);
                   act(a);
                 }}
               >
+                {heroCard && <CardThumb card={heroCard} />}
                 {heroCard ? cards.name(heroCard) : hero}
                 {owner && owner.id !== view.me ? ` (${owner.name})` : ""}
               </button>
@@ -611,7 +661,7 @@ function GameLog({ view, events }: { view: PlayerView; events: GameEvent[] }) {
     .filter((entry): entry is { index: number; line: string } => entry.line !== null)
     .reverse();
   return (
-    <details className="game-log">
+    <details className="full-log">
       <summary>Game log</summary>
       <ol aria-label="Game log">
         {lines.map(({ index, line }) => (

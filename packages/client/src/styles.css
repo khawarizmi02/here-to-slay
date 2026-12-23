@@ -1,422 +1,312 @@
+/*
+ * The table: a tavern's dark wood, with the playmat laid on it. It stays
+ * quiet so the cards, printed on cream in their six class colours, are the
+ * brightest things in sight. Type is what the cards are set in.
+ */
 :root {
-  font-family: system-ui, sans-serif;
-  color-scheme: light dark;
+  color-scheme: dark;
+
+  --wood: #2b1c16;
+  --wood-light: #3d2a20;
+  --mat: #17363a;
+  --mat-deep: #0f2529;
+  --stitch: #d9c79a;
+  --cream: #f3f1e4;
+  --ink: #3a3431;
+  --gold: #ffc94d;
+  --ember: #e4572e;
+  --good: #6fae4a;
+
+  --display: "Bree Serif", Rockwell, Georgia, serif;
+  --body: "Source Sans 3 Variable", "Source Sans 3", system-ui, sans-serif;
+
+  /* Cards are sized by the window's height, so the whole table fits in it. */
+  --card-w: clamp(76px, 10.2dvh, 150px);
+
+  font-family: var(--body);
+  color: var(--cream);
+  background: var(--wood);
 }
+
+[data-tone="bard"] { --tone: #c6512d; }
+[data-tone="fighter"] { --tone: #98272d; }
+[data-tone="guardian"] { --tone: #d9971a; }
+[data-tone="ranger"] { --tone: #225c3b; }
+[data-tone="thief"] { --tone: #0b5486; }
+[data-tone="wizard"] { --tone: #732f8d; }
+[data-tone="item"] { --tone: #44403d; }
+[data-tone="cursedItem"] { --tone: #5b2342; }
+[data-tone="magic"] { --tone: #7e7574; }
+[data-tone="modifier"] { --tone: #8b2f86; }
+[data-tone="challenge"] { --tone: #c2611c; }
+[data-tone="monster"] { --tone: #16323f; }
+[data-tone="unknown"] { --tone: #555; }
 
 body {
   margin: 0;
-  padding: 16px;
+  min-height: 100dvh;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 158px, rgb(0 0 0 / 0.38) 158px 160px, rgb(255 220 180 / 0.04) 160px 162px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='1600'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.09 .004' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .06 0 0 0 0 .03 0 0 0 0 .02 0 0 0 1.500 -.55'/%3E%3C/filter%3E%3Crect width='480' height='1600' filter='url(%23g)'/%3E%3C/svg%3E"),
+    linear-gradient(var(--wood-light), var(--wood));
+  background-attachment: fixed;
 }
 
-main {
-  max-width: 640px;
-  margin: 0 auto;
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 400;
+}
+
+.icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Buttons: cut leather tags. */
+button {
+  font: 600 0.95rem / 1.1 var(--body);
+  padding: 8px 14px;
+  color: var(--cream);
+  background: linear-gradient(#5a4031, #46301f);
+  border: 1px solid #1a100b;
+  border-radius: 7px;
+  box-shadow: inset 0 1px 0 rgb(255 230 190 / 0.22), 0 2px 0 #1a100b;
+  cursor: pointer;
+  transition: filter 0.12s, translate 0.12s;
+}
+
+button:hover:enabled {
+  filter: brightness(1.2);
+}
+
+button:active:enabled {
+  translate: 0 2px;
+  box-shadow: inset 0 1px 0 rgb(255 230 190 / 0.22);
+}
+
+button:disabled {
+  color: rgb(243 241 228 / 0.45);
+  background: #33251c;
+  box-shadow: none;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+input,
+select {
+  font: inherit;
+  padding: 7px 9px;
+  color: var(--ink);
+  background: #fffdf4;
+  border: 1px solid #a8987c;
+  border-radius: 6px;
+}
+
+main:not(.board) button:disabled,
+:is(.decision, .targets) button:disabled {
+  color: #8d8069;
+  background: #ddd2b6;
+  border-color: #c3b494;
+}
+
+/* The bar across the top, and the screens before and after the game */
+
+.room-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgb(0 0 0 / 0.28);
+}
+
+.room-bar button {
+  padding: 5px 11px;
+  font-size: 0.85rem;
+}
+
+.room-bar p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.replay-controls {
+  display: flex;
+  gap: 6px;
+}
+
+/* A sheet of parchment on the table. */
+main:not(.board),
+.dialog {
+  box-sizing: border-box;
+  color: var(--ink);
+  background: radial-gradient(circle at 50% 0, #fbf8ea, #ebe3cb);
+  border-radius: 12px;
+  box-shadow: 0 0 0 6px #6d4a33, 0 0 0 8px #1a100b, 0 18px 50px rgb(0 0 0 / 0.55);
+}
+
+main:not(.board) {
+  width: min(560px, calc(100% - 40px));
+  margin: clamp(24px, 7dvh, 72px) auto;
+  padding: 28px 32px 32px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
+}
+
+main:not(.board) :is(h1, h2) {
+  margin: 0;
+  text-align: center;
+  text-wrap: balance;
+}
+
+main:not(.board) h1 {
+  font-size: clamp(2.4rem, 9vw, 3.6rem);
+  line-height: 1;
+  color: #98272d;
+}
+
+main:not(.board) h2 {
+  font-size: 2rem;
+}
+
+main:not(.board) p {
+  margin: 0;
+}
+
+.pass-device,
+.game-over > p,
+.card-set {
+  text-align: center;
+}
+
+.lobby ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lobby li {
+  padding: 9px 14px;
+  font: 1.1rem var(--display);
+  background: #fffdf4;
+  border-left: 5px solid #0b5486;
+  border-radius: 6px;
+}
+
+.lobby li small {
+  font-family: var(--body);
+  color: #74695d;
+}
+
+.room-code {
+  font: 1.5rem var(--display);
+  letter-spacing: 0.12em;
 }
 
 form {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
-}
-
-button {
-  font: inherit;
-  padding: 6px 12px;
-}
-
-.hand,
-.response-bar,
-.decision {
-  display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
+  gap: 10px;
+  align-items: end;
 }
 
-.response-bar,
-.decision {
-  padding: 8px;
-  border: 2px solid currentColor;
-  border-radius: 6px;
+form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 200px;
+  font-weight: 600;
 }
 
-.decision h3 {
+.rules {
   margin: 0;
-  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 12px;
+  border: 1px solid #c3b494;
+  border-radius: 8px;
 }
 
-.error {
-  color: #c62828;
-  text-align: center;
+.lobby > button:last-child {
+  padding-block: 13px;
+  font: 1.2rem var(--display);
+  color: #3a2304;
+  background: linear-gradient(#ffd976, #eda92b);
+  border-color: #6b4508;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 3px 0 #8a5a0c;
+}
+
+.rules label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+.scores {
+  border-collapse: collapse;
+}
+
+.scores :is(th, td) {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid #cdbf9f;
 }
 
 .scores th {
-  text-align: left;
-  padding-right: 12px;
+  font: 1.15rem var(--display);
+}
+
+.error {
+  color: #ffb4a0;
+  text-align: center;
+}
+
+main:not(.board) .error {
+  color: #a3221a;
 }
 
 .host-away {
   position: sticky;
   top: 0;
-  margin: 0 auto 12px;
-  max-width: 640px;
-  padding: 8px;
+  z-index: 15;
+  margin: 0;
+  padding: 10px;
   text-align: center;
-  font-weight: bold;
-  background: Canvas;
-  border: 2px solid currentColor;
-  border-radius: 6px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--gold);
 }
 
-.settings fieldset {
-  margin: 8px 0;
-}
-
-.settings label {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  margin: 6px 0;
-}
-
-.settings fieldset label {
-  display: inline-flex;
-  margin-right: 12px;
-}
-
-/* The event the animation queue is playing: a placeholder until real card animation. */
-.now-playing p {
-  margin: 8px 0;
-  padding: 6px 10px;
-  border-left: 4px solid #d4a017;
-  background: color-mix(in srgb, #d4a017 15%, Canvas);
-}
-
-/* A hand the player was shown, until they close it. */
-.seen-hand {
-  padding: 8px;
-  border: 2px solid currentColor;
-  border-radius: 8px;
-}
-
-.seen-hand > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-/* The card the latest play or roll is about, and whose it is. */
-.spotlight {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 8px 0;
-}
-
-.spotlight p {
-  margin: 0;
-  font-weight: bold;
-}
-
-.countdown-bar,
-.waiting-responses {
-  margin: 8px auto;
-  max-width: 640px;
-  font-style: italic;
-}
-
-/* The game board (§12.1): opponents on top, the centre, then the player's own area. */
-main.board {
-  max-width: 960px;
-}
-
-.turn-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.turn-line p {
-  margin: 0;
-  font-weight: bold;
-}
-
-.opponents {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px;
-}
-
-.opponent {
-  padding: 8px;
-  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
-  border-radius: 6px;
-}
-
-.opponent.active {
-  border: 2px solid #d4a017;
-}
-
-.opponent h3,
-.opponent p {
-  margin: 0 0 4px;
-}
-
-.centre {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.monsters,
-.party,
-.hand {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: flex-start;
-}
-
-.piles {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.pile.deck {
-  display: flex;
-  flex-direction: column;
-}
-
-.dice-tray {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.die {
-  display: inline-block;
-  min-width: 1.4em;
-  margin: 0 2px;
-  text-align: center;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-}
-
-.window {
-  margin: 0;
-  font-weight: bold;
-}
-
-.player-area {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, currentColor 30%, transparent);
-}
-
-.action-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: flex-start;
-}
-
-.ap {
-  align-self: center;
-  letter-spacing: 2px;
-}
-
-/* A card, drawn with HTML and CSS until art exists (§12.4). Hover, focus or a long press zooms it to be read. */
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 132px;
-  padding: 6px;
-  font-size: 0.8rem;
-  border: 2px solid color-mix(in srgb, currentColor 40%, transparent);
-  border-radius: 8px;
-  background: Canvas;
-  transition: transform 0.1s;
-}
-
-/*
- * Local card art (§12.4): the image stands in for the HTML card, whose name
- * and text stay for screen readers, unseen. What follows the art (a Play
- * button, an equipped item) sits below it, so it never covers what is printed.
- */
-.card {
-  position: relative;
-}
-
-.card:has(> .card-art) > :is(.card-name, .card-subtitle, .card-text, dl) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.card-art {
-  display: block;
-  width: 100%;
-  aspect-ratio: 63 / 88;
-  object-fit: cover;
-  border-radius: 4px;
-  pointer-events: none;
-}
-
-/*
- * Party Leaders and Monsters are taller cards (about 7:12). In the playing
- * card's shape their art would be cropped top and bottom, losing the text
- * printed there.
- */
-.card-leader > .card-art,
-.card-monster > .card-art {
-  aspect-ratio: 7 / 12;
-}
-
-.card:hover,
-.card:focus-within {
-  z-index: 1;
-  border-color: currentColor;
-}
-
-/* A long press zooms a card: on a touch screen the phone's own text selection and callout would get in the way. */
-@media (pointer: coarse) {
-  .card,
-  .card-chip {
-    -webkit-touch-callout: none;
-    user-select: none;
-  }
-}
-
-.card-chip {
-  border-bottom: 1px dotted currentColor;
-  cursor: help;
-}
-
-/* The zoomed card: large, in the middle of the screen, and never in the pointer's way. */
-.card.card-zoom {
+.countdown-bar {
   position: fixed;
-  top: 50%;
+  top: 8px;
   left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 10;
-  width: min(320px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
-  overflow: auto;
-  padding: 16px;
-  font-size: 1rem;
-  pointer-events: none;
-  box-shadow: 0 8px 32px rgb(0 0 0 / 0.4);
-}
-
-/* Zoomed art fills the card. */
-.card.card-zoom:has(> .card-art) {
-  padding: 0;
-  overflow: hidden;
-}
-
-/* A zoomed tall card is wider, so the small print at its bottom can be read, but never taller than the screen. */
-.card.card-zoom.card-leader:has(> .card-art),
-.card.card-zoom.card-monster:has(> .card-art) {
-  width: min(400px, calc(100vw - 32px), calc((100vh - 32px) * 7 / 12));
-}
-
-.card-zoom .card-name {
+  translate: -50% 0;
+  z-index: 12;
   margin: 0;
-  font-size: 1.4rem;
+  padding: 7px 16px;
+  color: var(--ink);
+  background: var(--gold);
+  border-radius: 99px;
 }
 
-.card-zoom dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 12px;
-  margin: 0;
+.countdown {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-.card-zoom dl > div {
-  display: contents;
-}
-
-.card-zoom dt {
-  font-weight: bold;
-}
-
-.card-zoom dd {
-  margin: 0;
-}
-
-.card-name {
-  font-size: 0.9rem;
-}
-
-.card-subtitle {
-  font-style: italic;
-}
-
-.card-text {
-  opacity: 0.85;
-}
-
-.card-leader {
-  border-color: #d4a017;
-}
-
-.card-monster {
-  border-color: #a33;
-}
-
-.card-hero.rolled {
-  opacity: 0.7;
-}
-
-.equipped {
-  font-weight: bold;
-}
-
-.control {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-/* Why a control is disabled, shown as well as in its tooltip, so touch screens see it too. */
-.reason {
-  font-size: 0.75rem;
-  font-style: italic;
-  color: color-mix(in srgb, currentColor 70%, transparent);
-}
-
-.targets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.targets p {
-  margin: 0;
-}
-
-@media (max-width: 480px) {
-  .card {
-    width: 110px;
-  }
-}
-
-/* The rules reference (§3): over whatever is on screen, which stays as it was underneath. */
 .dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -424,19 +314,14 @@ main.board {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding: 16px;
-  background: rgb(0 0 0 / 0.5);
+  padding: 24px;
+  background: rgb(12 7 4 / 0.7);
   overflow: auto;
 }
 
 .dialog {
-  box-sizing: border-box;
   width: min(640px, 100%);
-  padding: 16px;
-  border-radius: 8px;
-  background: Canvas;
-  color: CanvasText;
-  box-shadow: 0 8px 32px rgb(0 0 0 / 0.4);
+  padding: 18px 24px 24px;
 }
 
 .dialog header {
@@ -463,4 +348,1397 @@ main.board {
 
 .rules-reference dd {
   margin: 0 0 6px;
+}
+
+.settings fieldset {
+  margin: 8px 0;
+  border: 1px solid #c3b494;
+  border-radius: 8px;
+}
+
+.settings label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+}
+
+.settings fieldset label {
+  display: inline-flex;
+  margin-right: 12px;
+}
+
+/*
+ * The table (§12.1): the History down the left; opponents, the monsters on
+ * their playmat, the table talk, and the player's own area down the right.
+ */
+main.board {
+  display: grid;
+  grid-template:
+    "history opponents" auto
+    "history centre" 1fr
+    "history talk" auto
+    "history mine" auto / 60px minmax(0, 1fr);
+  gap: 8px 12px;
+  box-sizing: border-box;
+  min-height: calc(100dvh - 46px);
+  padding: 8px 14px 10px 8px;
+}
+
+.opponents {
+  grid-area: opponents;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.opponent {
+  --w: calc(var(--card-w) * 0.7);
+  padding: 6px 12px 8px;
+  background: rgb(0 0 0 / 0.26);
+  border-top: 3px solid var(--seat);
+  border-radius: 4px 4px 10px 10px;
+  transition: box-shadow 0.3s, background 0.3s;
+}
+
+.opponent.active {
+  background: color-mix(in srgb, var(--seat) 20%, rgb(0 0 0 / 0.3));
+  box-shadow: 0 0 22px -2px var(--seat);
+}
+
+@media (min-width: 1000px) {
+  .opponents {
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  }
+
+  /* With this many at the table their count of cards says it alone. */
+  .opponents.many .held {
+    display: none;
+  }
+}
+
+.opponent header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.opponent :is(h3, p) {
+  margin: 0;
+}
+
+.opponent h3 {
+  font-size: 1.1rem;
+  color: var(--seat);
+}
+
+.opponent p {
+  margin-left: auto;
+  font-size: 0.85rem;
+  text-align: right;
+  opacity: 0.85;
+}
+
+.opponent h3 {
+  white-space: nowrap;
+}
+
+.held {
+  display: flex;
+  padding-left: 9px;
+}
+
+.held i {
+  width: 15px;
+  height: 21px;
+  margin-left: -9px;
+  background: #7c2d25;
+  border: 1.5px solid var(--cream);
+  border-radius: 3px;
+}
+
+/* A row of cards that never wraps: each gives way a little as the row fills. */
+.party {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.party > .card {
+  flex: 0 1 var(--w);
+  width: auto;
+  min-width: 0;
+}
+
+.centre {
+  grid-area: centre;
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr);
+  justify-content: center;
+  align-items: center;
+  gap: clamp(10px, 2vw, 34px);
+  padding: 12px clamp(12px, 2vw, 30px);
+  background:
+    radial-gradient(ellipse at 38% 45%, rgb(120 200 190 / 0.16), transparent 62%),
+    linear-gradient(var(--mat), var(--mat-deep));
+  border-radius: 18px;
+  box-shadow: inset 0 0 40px rgb(0 0 0 / 0.5), 0 4px 0 #08171a, 0 10px 24px rgb(0 0 0 / 0.45);
+}
+
+/* The mat's stitching. */
+.centre::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1.5px dashed color-mix(in srgb, var(--stitch) 45%, transparent);
+  border-radius: 14px;
+  pointer-events: none;
+}
+
+.monsters {
+  --w: calc(var(--card-w) * 0.98);
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-height: calc(var(--w) * 12 / 7 + 32px);
+}
+
+.monsters > .card {
+  width: var(--w);
+}
+
+.decks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pile {
+  position: relative;
+  text-align: center;
+  font-size: 0.8rem;
+  line-height: 1.15;
+}
+
+.pile.deck {
+  width: calc(var(--card-w) * 0.8);
+}
+
+.card-back,
+.empty-pile {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: calc(var(--card-w) * 0.5);
+  aspect-ratio: 63 / 88;
+  margin: 0 auto 7px;
+  border-radius: 6px;
+}
+
+.card-back {
+  color: var(--cream);
+  background: repeating-linear-gradient(45deg, #7c2d25 0 6px, #6d251f 6px 12px);
+  border: 3px solid var(--cream);
+  /* The cards under it. */
+  box-shadow: 0 2px 0 #b9b39c, 0 4px 0 var(--cream), 0 6px 0 #b9b39c, 0 11px 12px rgb(0 0 0 / 0.5);
+}
+
+.card-back .icon {
+  width: 55%;
+  height: auto;
+}
+
+.monster-deck .card-back {
+  background: repeating-linear-gradient(45deg, #14222b 0 6px, #0e181f 6px 12px);
+}
+
+.discard {
+  width: calc(var(--card-w) * 0.8);
+}
+
+.discard > .card {
+  width: 100%;
+}
+
+.empty-pile {
+  width: 100%;
+  border: 2px dashed color-mix(in srgb, var(--stitch) 40%, transparent);
+}
+
+.discard summary {
+  margin-top: 4px;
+  cursor: pointer;
+}
+
+.discard details > :not(summary) {
+  position: absolute;
+  z-index: 6;
+  top: 100%;
+  right: 0;
+  width: 190px;
+  max-height: 260px;
+  margin: 4px 0 0;
+  padding: 10px 12px 10px 34px;
+  box-sizing: border-box;
+  overflow: auto;
+  text-align: left;
+  color: var(--ink);
+  background: var(--cream);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+/* What just happened: the card it is about, and its dice. */
+.stage {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-left: clamp(8px, 1.5vw, 24px);
+  border-left: 1px solid color-mix(in srgb, var(--stitch) 25%, transparent);
+}
+
+.spotlight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+}
+
+.spotlight p {
+  width: 100%;
+  margin: 0;
+  text-align: center;
+  font: 1.05rem var(--display);
+  color: var(--stitch);
+}
+
+.spotlight > .card {
+  width: calc(var(--card-w) * 1.12);
+}
+
+/* A monster is tall: narrower, it still fits the playmat. */
+.spotlight > .card-monster {
+  width: calc(var(--card-w) * 0.9);
+}
+
+.spotlight > .card > .card-face {
+  animation: slam 0.42s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+
+.dice-on-table {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.thrown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  max-width: 112px;
+}
+
+.thrower {
+  width: 100%;
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+
+.die-face {
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  box-sizing: border-box;
+  width: 38px;
+  height: 38px;
+  padding: 6px;
+  background: linear-gradient(145deg, #fffdf2, #ddd3b7);
+  border-radius: 9px;
+  box-shadow: inset 0 -3px 0 #bfb390, 0 5px 8px rgb(0 0 0 / 0.5);
+  rotate: -7deg;
+  animation: tumble 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
+}
+
+.die-face + .die-face {
+  rotate: 9deg;
+  animation-delay: 0.06s;
+}
+
+.die-face i {
+  width: 7px;
+  height: 7px;
+  place-self: center;
+  background: #98272d;
+  border-radius: 50%;
+}
+
+.bonus {
+  font: 1.15rem var(--display);
+  color: var(--gold);
+}
+
+.dice-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+.die {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 1px 4px;
+  text-align: center;
+  font: 1.15rem var(--display);
+  color: var(--ink);
+  background: var(--gold);
+  border-radius: 6px;
+}
+
+/* The table talk: whose turn it is, what is happening, and anything asked. */
+.table-talk {
+  grid-area: talk;
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  min-height: 46px;
+}
+
+.turn-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+.turn-line p {
+  margin: 0;
+  font: 1.25rem var(--display);
+}
+
+.turn-line button {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+}
+
+.my-turn .turn-line p {
+  color: var(--gold);
+}
+
+.talk {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.talk p {
+  margin: 0;
+}
+
+.now-playing p {
+  font-size: 1.05rem;
+}
+
+.waiting-responses {
+  opacity: 0.75;
+}
+
+.window {
+  font-weight: 600;
+}
+
+.response-bar,
+.decision,
+.targets,
+.seen-hand {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  color: var(--ink);
+  background: linear-gradient(#fbf8ea, #ebe3cb);
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px var(--gold), 0 8px 24px rgb(0 0 0 / 0.5);
+  /* They fade in where they stand: a button must not move as it is reached for. */
+  animation: appear 0.2s ease-out;
+}
+
+/* They open upwards over the playmat, so nothing on the table moves under the player. */
+:is(.decision, .seen-hand) {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  bottom: 0;
+  max-width: 100%;
+}
+
+/* The answers to a Response Window open downwards instead: the dice they are about stay in sight. */
+.response-bar {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  right: 0;
+  max-width: 100%;
+}
+
+.decision h3 {
+  margin: 0;
+  width: 100%;
+  font-size: 1.1rem;
+}
+
+.option {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+}
+
+.option .thumb {
+  width: 34px;
+  height: 34px;
+  margin: -4px 0 -4px -8px;
+}
+
+.seen-hand {
+  --w: var(--card-w);
+}
+
+.seen-hand > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.seen-hand > .hand > .card {
+  width: var(--w);
+}
+
+/* The player's own area: their party, their hand, and what they can do beside both. */
+.player-area {
+  grid-area: mine;
+  display: grid;
+  grid-template:
+    "party actions" auto
+    "hand actions" auto
+    "targets targets" auto / minmax(0, 1fr) 138px;
+  gap: 8px 16px;
+}
+
+.player-area > .party {
+  --w: calc(var(--card-w) * 0.92);
+  grid-area: party;
+  /* Room for the Roll buttons even when there are none, so the table never jumps. */
+  min-height: calc(var(--w) * 88 / 63 + 32px);
+  padding: 8px 12px;
+  background: rgb(0 0 0 / 0.26);
+  border-bottom: 3px solid var(--seat);
+  border-radius: 10px 10px 4px 4px;
+}
+
+.targets {
+  grid-area: targets;
+}
+
+.action-bar {
+  grid-area: actions;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.action-bar .control,
+.action-bar button {
+  width: 100%;
+}
+
+.action-bar .control:last-child button {
+  padding-block: 14px;
+  font: 1.15rem var(--display);
+}
+
+.action-bar .control:last-child button:enabled {
+  color: #3a2304;
+  background: linear-gradient(#ffd976, #eda92b);
+  border-color: #6b4508;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 3px 0 #8a5a0c;
+}
+
+/* Action points: gems, dark once spent. */
+.ap {
+  display: flex;
+  justify-content: center;
+  gap: 9px;
+  padding: 4px 0 6px;
+}
+
+.ap i {
+  width: 19px;
+  height: 19px;
+  rotate: 45deg;
+  background: #1d1410;
+  border: 2px solid #6d4a33;
+  border-radius: 4px;
+  transition: background 0.3s, box-shadow 0.3s;
+}
+
+.ap i.full {
+  background: linear-gradient(135deg, #fff0b8, var(--gold) 45%, #d98a16);
+  border-color: #fff0b8;
+  box-shadow: 0 0 12px rgb(255 201 77 / 0.75);
+}
+
+.control {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Why a control is disabled, shown as well as in its tooltip, so touch screens see it too. */
+.reason {
+  font-size: 0.75rem;
+  line-height: 1.1;
+  text-align: center;
+  color: rgb(243 241 228 / 0.72);
+}
+
+/* The hand: a row that overlaps rather than wraps once it is wider than its place. */
+.player-area > .hand {
+  --w: var(--card-w);
+  grid-area: hand;
+  container-type: inline-size;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 8px;
+  min-height: calc(var(--w) * 88 / 63 + 42px);
+  box-sizing: border-box;
+}
+
+/* The glow says which can be played; why another can't shows once it is pointed at. */
+@media (hover: hover) {
+  .player-area > .hand .reason {
+    position: absolute;
+    z-index: 4;
+    top: calc(100% - 26px);
+    left: 50%;
+    translate: -50% 0;
+    width: max-content;
+    max-width: 150px;
+    padding: 5px 9px;
+    color: var(--ink);
+    background: var(--cream);
+    border-radius: 6px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s;
+  }
+
+  .player-area > .hand > .card:is(:hover, :focus-within) .reason {
+    opacity: 1;
+  }
+}
+
+.player-area > .hand > .card {
+  flex: none;
+  width: var(--w);
+}
+
+.player-area > .hand > .card + .card {
+  margin-left: min(9px, (100cqw - var(--n) * var(--w)) / (var(--n) - 1));
+}
+
+.hand {
+  display: flex;
+  gap: 8px;
+}
+
+.player-area > .hand {
+  gap: 0;
+}
+
+/* A card (§12.4). Its controls sit below its face, so they never cover what is printed. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  perspective: 700px;
+}
+
+.card:hover,
+.card:focus-within {
+  z-index: 3;
+}
+
+.card-face {
+  position: relative;
+  container-type: inline-size;
+  aspect-ratio: 63 / 88;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--cream);
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 5px var(--tone), 0 3px 7px rgb(0 0 0 / 0.5);
+  transform: rotateX(var(--lean-x, 0deg)) rotateY(var(--lean-y, 0deg));
+  transition: transform 0.14s ease-out, box-shadow 0.2s, translate 0.18s ease-out, filter 0.25s;
+  animation: deal 0.35s ease-out;
+}
+
+/* Party Leaders and Monsters are taller cards (about 7:12). In the playing card's shape their art would lose the text printed at its top and bottom. */
+:is(.card-leader, .card-monster) > .card-face {
+  aspect-ratio: 7 / 12;
+}
+
+/* Beside its heroes a leader stands as tall as they do. */
+.party > .card-leader {
+  flex-basis: calc(var(--w) * 0.815);
+}
+
+.card:hover > .card-face {
+  translate: 0 -6px;
+  box-shadow: inset 0 0 0 5px var(--tone), 0 14px 22px rgb(0 0 0 / 0.6);
+}
+
+.card-face > :is(.card-name, .card-subtitle, .card-text) {
+  display: block;
+  padding: 0 8cqw;
+  text-align: center;
+  overflow-wrap: break-word;
+}
+
+.card-face > .card-name {
+  padding-top: 12cqw;
+  font: max(10px, 10cqw) / 1.05 var(--display);
+}
+
+.card-face > .card-subtitle {
+  margin-top: 2cqw;
+  font-size: max(8.5px, 6.5cqw);
+  line-height: 1.1;
+  color: color-mix(in srgb, var(--tone) 85%, #000);
+}
+
+.card-emblem {
+  display: block;
+  width: 30cqw;
+  margin: 6cqw auto;
+  padding: 7cqw;
+  color: var(--cream);
+  background: var(--tone);
+  border-radius: 50%;
+}
+
+.card-face > .card-text {
+  font-size: 6.5cqw;
+  line-height: 1.2;
+}
+
+@container (max-width: 125px) {
+  .card-face > .card-text {
+    visibility: hidden;
+  }
+}
+
+/*
+ * Local card art (§12.4): the image stands in for the HTML card, whose name
+ * and text stay for screen readers, unseen.
+ */
+.card-art {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* The scans have a hair of black around them. */
+  scale: 1.02;
+  pointer-events: none;
+}
+
+.card-face:has(> .card-art) > :is(.card-name, .card-subtitle, .card-text, .card-emblem),
+.card-zoom:has(> .card-art) > :is(.card-name, .card-text, dl) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The light on a card: it follows the pointer, as on a glossy print. */
+.card-light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: soft-light;
+  background: radial-gradient(circle at var(--light-x, 50%) var(--light-y, 0%), #fff, rgb(255 255 255 / 0.35) 30%, transparent 62%);
+  transition: opacity 0.2s;
+}
+
+.card:hover > .card-face > .card-light {
+  opacity: 1;
+}
+
+/* Cards that can be used now glow; it is how a player finds their move. */
+.usable > .card-face {
+  box-shadow: inset 0 0 0 5px var(--tone), 0 0 0 2px var(--gold), 0 0 16px 2px rgb(255 201 77 / 0.6);
+}
+
+.usable:hover > .card-face {
+  box-shadow: inset 0 0 0 5px var(--tone), 0 0 0 3px var(--gold), 0 0 28px 5px rgb(255 201 77 / 0.75), 0 14px 22px rgb(0 0 0 / 0.5);
+}
+
+.card-monster.usable > .card-face {
+  box-shadow: 0 0 0 2px var(--ember), 0 0 20px 3px rgb(228 87 46 / 0.8);
+}
+
+.card > .control > button {
+  width: 100%;
+  padding: 5px 4px;
+  font-size: 0.82rem;
+}
+
+.card.usable > .control > button {
+  color: #3a2304;
+  background: linear-gradient(#ffd976, #eda92b);
+  border-color: #6b4508;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 2px 0 #8a5a0c;
+}
+
+.card-monster.usable > .control > button {
+  color: #fff;
+  background: linear-gradient(#ef6d42, #c13d18);
+  border-color: #571505;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 2px 0 #571505;
+}
+
+/* A card's button that can't be used says why instead, or says nothing: a row of dead buttons is noise. */
+.card > .control > button:disabled {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.card-hero.rolled > .card-face {
+  filter: saturate(0.45) brightness(0.72);
+}
+
+/* How a card reacts while an event about it plays. */
+.fx-active > .card-face {
+  animation: lift 0.5s ease-out;
+}
+
+.fx-success > .card-face {
+  animation: lift 0.5s ease-out;
+  box-shadow: 0 0 0 3px #b8f08c, 0 0 34px 10px rgb(143 220 98 / 0.85);
+}
+
+.fx-fail > .card-face {
+  animation: shake 0.4s;
+  filter: grayscale(0.8) brightness(0.75);
+}
+
+.fx-hit > .card-face {
+  animation: shake 0.4s;
+  box-shadow: 0 0 0 3px var(--ember), 0 0 34px 10px rgb(228 87 46 / 0.85);
+}
+
+.fx-lost > .card-face {
+  animation: burn 0.6s ease-in forwards;
+}
+
+/* A close crop of a card, in the History, on buttons and for items and slain monsters. */
+.thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  color: var(--cream);
+  background: var(--tone, #5a4031);
+  border-radius: 6px;
+}
+
+.thumb > .icon {
+  width: 58%;
+  height: 58%;
+}
+
+.thumb > .card-art {
+  height: auto;
+  inset: auto;
+  top: -36%;
+  left: -22%;
+  width: 144%;
+  max-width: none;
+}
+
+.thumb:is([data-type="monster"], [data-type="leader"]) > .card-art {
+  top: -26%;
+  left: -8%;
+  width: 116%;
+}
+
+.card-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 0.75rem;
+  line-height: 1.05;
+  cursor: help;
+}
+
+.card-chip .thumb {
+  width: 24px;
+  height: 24px;
+  box-shadow: 0 0 0 1.5px var(--stitch);
+}
+
+/* An item sits on its hero's corner, over the frame, not what is printed. */
+.equipped {
+  position: absolute;
+  z-index: 1;
+  top: -7px;
+  right: -7px;
+}
+
+.equipped .thumb {
+  width: calc(var(--w) * 0.4);
+  height: calc(var(--w) * 0.4);
+  box-shadow: 0 0 0 2px var(--stitch), 0 3px 8px rgb(0 0 0 / 0.6);
+}
+
+.equipped .chip-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slain {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: none;
+  max-width: 128px;
+  margin-left: auto;
+}
+
+/* An opponent's trophies: pointing at one zooms it, and so names it. */
+.opponent .slain {
+  flex-flow: row wrap;
+  max-width: 62px;
+}
+
+.opponent .slain-title {
+  width: 100%;
+}
+
+.opponent .slain .chip-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.slain-title {
+  font: 0.95rem var(--display);
+  color: var(--stitch);
+}
+
+/* The zoomed card: large, beside the card it is of, and never in the pointer's way. */
+.card.card-zoom {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  z-index: 10;
+  box-sizing: border-box;
+  width: min(310px, 100vw - 32px, (100dvh - 32px) * 63 / 88);
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+  padding: 26px 24px;
+  color: var(--ink);
+  background: var(--cream);
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 11px var(--tone), 0 24px 60px rgb(0 0 0 / 0.7);
+  pointer-events: none;
+  /* A short wait, so sweeping the pointer across the table doesn't flash every card. */
+  animation: zoom-in 0.2s cubic-bezier(0.2, 1.3, 0.4, 1) 0.12s backwards;
+}
+
+.card.card-zoom.placed {
+  translate: none;
+}
+
+.card.card-zoom:has(> .card-art) {
+  aspect-ratio: 63 / 88;
+  padding: 0;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.7);
+}
+
+.card.card-zoom:is(.card-leader, .card-monster):has(> .card-art) {
+  aspect-ratio: 7 / 12;
+}
+
+.card.card-zoom:not(.placed):is(.card-leader, .card-monster):has(> .card-art) {
+  width: min(340px, 100vw - 32px, (100dvh - 32px) * 7 / 12);
+}
+
+/* One pass of light as it opens. */
+.card-zoom > .card-light {
+  opacity: 0.9;
+  background: linear-gradient(112deg, transparent 38%, rgb(255 255 255 / 0.85) 50%, transparent 62%) no-repeat;
+  background-size: 260% 100%;
+  background-position: 140% 0;
+  animation: sweep 0.85s ease-out 0.22s;
+}
+
+.card-zoom .card-name {
+  margin: 0;
+  font-size: 1.6rem;
+  text-align: center;
+}
+
+.card-zoom dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.card-zoom dl > div {
+  display: contents;
+}
+
+.card-zoom dt {
+  font-weight: 700;
+}
+
+.card-zoom dd {
+  margin: 0;
+}
+
+.card-zoom .card-text {
+  margin: 4px 0 0;
+}
+
+/* A long press zooms a card: on a touch screen the phone's own text selection and callout would get in the way. */
+@media (pointer: coarse) {
+  .card,
+  .card-chip {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}
+
+/* The History: a tile for each thing that happened, newest on top. */
+.history {
+  grid-area: history;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* As tall as the table, however long the game: the tiles scroll. */
+  height: 0;
+  min-height: 100%;
+}
+
+.history-tiles {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 7px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  overflow: hidden auto;
+  scrollbar-width: none;
+  background: rgb(0 0 0 / 0.36);
+  border-radius: 10px;
+  box-shadow: inset 0 2px 10px rgb(0 0 0 / 0.5);
+}
+
+.history-tiles > li {
+  flex: none;
+}
+
+/* The newest arrives; those below it make room. */
+.history-tiles > li:first-child {
+  animation: arrive 0.3s ease-out;
+}
+
+.history-turn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 48px;
+  font: 0.8rem var(--display);
+  color: var(--seat);
+}
+
+.history-turn::before,
+.history-turn::after {
+  content: "";
+  flex: 1;
+  height: 2px;
+  background: var(--seat);
+}
+
+.history-tile {
+  position: relative;
+  display: block;
+  padding: 0;
+  background: none;
+  border: 3px solid var(--seat);
+  border-radius: 9px;
+  box-shadow: 0 2px 5px rgb(0 0 0 / 0.6);
+}
+
+.history-tile.kind-attack {
+  border-radius: 50%;
+}
+
+.history-tile.kind-attack .thumb {
+  border-radius: 50%;
+}
+
+.history-tile .thumb.back > .icon {
+  width: 60%;
+  height: 60%;
+}
+
+.history-tile .kind,
+.history-tile .count {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  padding: 3px;
+  color: var(--ink);
+  background: var(--cream);
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+}
+
+.history-tile.good .kind {
+  color: #fff;
+  background: var(--good);
+}
+
+.history-tile.bad .kind {
+  color: #fff;
+  background: #c03a2b;
+}
+
+/* A play that was Challenged and lost. */
+.history-tile.kind-play.bad .thumb {
+  filter: grayscale(1) brightness(0.6);
+}
+
+.history-tile.kind-play.bad::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(45deg, transparent 45%, #ff5b45 45% 55%, transparent 55%);
+}
+
+.history-tile .count {
+  top: -6px;
+  bottom: auto;
+  padding: 0;
+  font: 700 0.75rem var(--body);
+}
+
+.history-details {
+  position: fixed;
+  z-index: 11;
+  left: 80px;
+  /* Level with its tile, but never off the bottom of the window. */
+  top: clamp(8px, var(--top), 100dvh - 300px);
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(480px, 100vw - 96px);
+  max-height: calc(100dvh - 16px);
+  padding: 14px 18px 14px 14px;
+  color: var(--ink);
+  background: linear-gradient(#fbf8ea, #ebe3cb);
+  border-left: 6px solid var(--seat);
+  border-radius: 10px;
+  box-shadow: 0 16px 44px rgb(0 0 0 / 0.65);
+  pointer-events: none;
+  animation: arrive 0.14s ease-out;
+}
+
+.history-details > .card {
+  flex: none;
+  width: 158px;
+}
+
+.history-details > .card > .card-face {
+  animation: none;
+}
+
+.history-details > ol {
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow: hidden;
+  list-style: none;
+  line-height: 1.3;
+}
+
+.history-details li + li {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid #cdbf9f;
+}
+
+.history-details li:first-child {
+  font: 1.1rem / 1.2 var(--display);
+}
+
+/* The whole log in words, for who wants to read back through it. */
+.full-log summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.full-log ol {
+  overflow: auto;
+}
+
+.history > .full-log {
+  text-align: center;
+  font-size: 0.78rem;
+  line-height: 1.1;
+}
+
+.history > .full-log summary {
+  list-style: none;
+  padding: 6px 2px;
+  background: rgb(0 0 0 / 0.36);
+  border-radius: 8px;
+}
+
+.history > .full-log ol {
+  position: absolute;
+  z-index: 9;
+  left: calc(100% + 10px);
+  bottom: 0;
+  box-sizing: border-box;
+  width: min(380px, 100vw - 100px);
+  max-height: min(60dvh, 480px);
+  margin: 0;
+  padding: 12px 16px;
+  list-style: none;
+  text-align: left;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--cream);
+  border-radius: 10px;
+  box-shadow: 0 16px 44px rgb(0 0 0 / 0.65);
+}
+
+.game-over .full-log ol {
+  max-height: 40dvh;
+}
+
+@keyframes deal {
+  from { opacity: 0; scale: 0.82; }
+}
+
+@keyframes slam {
+  from { opacity: 0; scale: 1.500; }
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}
+
+@keyframes arrive {
+  from { opacity: 0; translate: 0 -8px; }
+}
+
+@keyframes zoom-in {
+  from { opacity: 0; scale: 0.8; }
+}
+
+@keyframes sweep {
+  from { background-position: 140% 0; }
+  to { background-position: -40% 0; }
+}
+
+@keyframes tumble {
+  from { opacity: 0; transform: translate(70px, -60px) rotate(420deg) scale(1.4); }
+}
+
+@keyframes lift {
+  40% { scale: 1.090; }
+}
+
+@keyframes shake {
+  20%, 60% { translate: -5px 0; }
+  40%, 80% { translate: 5px 0; }
+}
+
+@keyframes burn {
+  30% { filter: brightness(2) sepia(1) saturate(4); }
+  to { opacity: 0.15; scale: 0.86; filter: brightness(0.3); }
+}
+
+/* Narrow windows: the History lies along the top, and the table scrolls. */
+@media (max-width: 700px) {
+  main.board {
+    grid-template:
+      "history" 62px
+      "opponents" auto
+      "centre" auto
+      "talk" auto
+      "mine" auto / minmax(0, 1fr);
+    padding: 8px;
+  }
+
+  .history {
+    flex-direction: row;
+    height: 62px;
+    min-height: 0;
+  }
+
+  .history-tiles {
+    flex-direction: row;
+    padding: 0 9px;
+    overflow: auto hidden;
+  }
+
+  .history-turn {
+    width: auto;
+  }
+
+  .history > .full-log {
+    align-self: center;
+  }
+
+  .history > .full-log ol {
+    left: auto;
+    right: 0;
+    top: calc(100% + 6px);
+    bottom: auto;
+    width: 100%;
+  }
+
+  .history-details {
+    left: 8px;
+    top: 118px;
+    max-width: calc(100vw - 16px);
+  }
+
+  .centre {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 14px 10px;
+  }
+
+  .monsters {
+    order: -1;
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+
+  .stage {
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  .discard {
+    order: 3;
+  }
+
+  .table-talk {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* No room to float: the answers take their place in the page. */
+  .response-bar {
+    position: static;
+  }
+
+  .player-area {
+    grid-template: "party" auto "actions" auto "hand" auto "targets" auto / minmax(0, 1fr);
+  }
+
+  .action-bar {
+    flex-flow: row wrap;
+    align-items: flex-start;
+  }
+
+  .action-bar .control {
+    flex: 1;
+    width: auto;
+  }
+
+  .ap {
+    width: 100%;
+  }
+}
+
+/* A player who asked for less motion, of the system or in the settings, still sees every glow and state, held still. */
+:root[data-still] *,
+:root[data-still] *::before,
+:root[data-still] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
