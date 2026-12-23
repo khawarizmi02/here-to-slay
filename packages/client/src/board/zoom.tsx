@@ -1,5 +1,5 @@
 import type { CardView as Card } from "@here-to-slay/engine";
-import { createContext, useContext, useEffect, useRef, useState, type HTMLAttributes, type ReactNode, type SyntheticEvent } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type SyntheticEvent } from "react";
 import { CardArt } from "./art.js";
 import { cardFacts, useCards } from "./cards.js";
 
@@ -52,7 +52,9 @@ export function ZoomProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  useEffect(() => {
+  // A layout effect, so the zoom never shows without these listeners: a tap
+  // that lands right after it opens still closes it.
+  useLayoutEffect(() => {
     if (!zoomed) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") controls.close();
