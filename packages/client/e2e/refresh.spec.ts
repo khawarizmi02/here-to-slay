@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { boardTargets, clickFirst, enabledMove, gameOver, shortGame } from "./play.js";
 
+// Whole games of random length, animations and all: a long one takes about a minute.
+test.describe.configure({ timeout: 120_000 });
+
 const passButton = (page: Page) => page.getByRole("region", { name: "Respond" }).getByRole("button", { name: "Pass" });
 /** The Room Code the Room saved its game under, read from IndexedDB rather than from the pointer. */
 const savedRoomCodes = (page: Page) =>

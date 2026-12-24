@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { boardTargets, clickFirst, gameOver, hand, shortGame } from "./play.js";
 
+// Whole games of random length, animations and all: a long one takes about a minute.
+test.describe.configure({ timeout: 120_000 });
+
 /**
  * One person plays a bot to game over on this device, with no relay, in a
  * short game. Policy as `boardTargets` orders it.

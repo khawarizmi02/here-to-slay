@@ -784,6 +784,9 @@ main.board {
   right: 0;
   bottom: 0;
   max-width: 100%;
+  /* The table talk is a little below the middle of the window: a longer panel, such as a pick from the whole deck, scrolls rather than leave by the top. */
+  max-height: 50dvh;
+  overflow: auto;
 }
 
 /* The answers to a Response Window open downwards instead: the dice they are about stay in sight. */
@@ -835,8 +838,7 @@ main.board {
   display: grid;
   grid-template:
     "party actions" auto
-    "hand actions" auto
-    "targets targets" auto / minmax(0, 1fr) 138px;
+    "hand actions" auto / minmax(0, 1fr) 138px;
   gap: 8px 16px;
 }
 
@@ -851,8 +853,27 @@ main.board {
   border-radius: 10px 10px 4px 4px;
 }
 
+/*
+ * Which hero an item goes on. It belongs to the window, not the table, so it
+ * is in sight wherever the player has scrolled to, and it lies over the zoom
+ * of the card just played.
+ */
 .targets {
-  grid-area: targets;
+  position: fixed;
+  z-index: 11;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+
+.targets p {
+  margin: 0;
+  width: 100%;
+  font: 1.1rem var(--display);
 }
 
 .action-bar {
@@ -1707,8 +1728,16 @@ main.board {
     position: static;
   }
 
+  /* The page scrolls here, so a Decision stays with the window. */
+  .decision {
+    position: fixed;
+    z-index: 11;
+    inset: auto 12px 12px;
+    max-width: none;
+  }
+
   .player-area {
-    grid-template: "party" auto "actions" auto "hand" auto "targets" auto / minmax(0, 1fr);
+    grid-template: "party" auto "actions" auto "hand" auto / minmax(0, 1fr);
   }
 
   .action-bar {
